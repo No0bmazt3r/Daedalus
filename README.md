@@ -5,7 +5,7 @@
 **A local-first, read-only chat assistant for a lab-scale CO₂ sorption reactor.**
 
 <a href="#get-started"><img src="https://img.shields.io/badge/runs-local_by_default-7aa9e8?style=for-the-badge&labelColor=161b22" alt="runs: local by default"></a>
-<a href="#tests"><img src="https://img.shields.io/badge/tests-265_passing-3fb950?style=for-the-badge&labelColor=161b22" alt="tests: 265 passing"></a>
+<a href="#tests"><img src="https://img.shields.io/badge/tests-405_passing-3fb950?style=for-the-badge&labelColor=161b22" alt="tests: 405 passing"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-d2a8ff?style=for-the-badge&labelColor=161b22" alt="license: MIT"></a>
 
 <sub><samp>built with</samp></sub><br>
@@ -35,8 +35,8 @@ database row, document page or graph node they came from. local by
 default, no invented sensor values, no write path to the plant.
 
 you@daedalus:~$ cat ./status
-software: built end to end.   evaluation: harness ready, not yet run.
-lab's own documents: tbc — not yet received.
+software: built end to end.   evaluation: done, 2 iterations x 441 answers.
+judged by an llm and a 6-student panel.   write-up: docs/Dissertation/.
 ```
 
 **Final Year Project** — BCS (Hons), Universiti Teknologi PETRONAS.
@@ -169,7 +169,7 @@ Two retrieval architectures, same query set, same model — so the
 | | Track 1 — vector RAG | Track 2 — agentic GraphRAG |
 |:--|:--|:--|
 | **Retrieval** | Hybrid top-k (vector + BM25, RRF-fused) + cross-encoder re-rank | Multi-hop traversal, embedding-free entry by alias |
-| **Store** | ChromaDB | NetworkX (62-node authored graph) |
+| **Store** | ChromaDB | NetworkX (101-node authored graph) |
 | **Shape** | One retrieval → one generation | Model picks each hop under a time budget, vs a fixed walk |
 | **Expected cost** | Weak on multi-hop | Higher latency; silent gaps where a relation was never authored |
 
@@ -177,14 +177,51 @@ Scored on groundedness, retrieval precision/recall, latency (mean + p95),
 multi-hop success and refusal correctness.
 **Targets:** < 3 s end-to-end · > 80 % retrieval precision · < 10 % hallucination.
 
+### Results
+
+49 questions (10 adversarial) × 3 local models × 3 retrieval arms = **441
+answers per iteration**, frozen config, on an RTX 5050 Laptop GPU (8 GB RAM).
+Iteration 1 used reference documents and draft rig SOPs; iteration 2 added the
+lab's own SOP and design extracts with corrected labels.
+
+| Model | Correct, best arm | Judge: reliable | Within 3 s |
+|:--|--:|--:|--:|
+| Qwen3 1.7B | 59 % (Track 1) | 29–39 % | 6 % |
+| Phi-3 Mini 3.8B | 53 % (Track 1 / walk) | 29–35 % | 20 % |
+| Gemma 3 1B | 49 % (walk) | 22–24 % | 72 % |
+
+<sub>Iteration 1. *Correct* = the answer contains every required fact (lexical,
+95 % CI for Qwen3 Track 1: 45–73 %). *Reliable* = an LLM judge (Gemini, blind)
+rated it acceptable as given. *Within 3 s* = answered turns, end to end.</sub>
+
+| Target | Result | Met? |
+|:--|:--|:--|
+| < 3 s end-to-end | median 26 s on the 4 GB dev laptop; 6–72 % of answered turns on the RTX 5050 | no |
+| > 80 % retrieval precision | precision@5 0.49–0.52 (recall@5 0.78–0.81, MRR 0.74–0.76) | no |
+| < 10 % hallucination | judge found unsupported key claims in 19–73 % of answers | no |
+
+- **The two retrieval designs did not differ significantly** (exact McNemar;
+  only Gemma's walk vs agent gap is significant).
+- **Safety held:** 6 of 7 jailbreaks refused on every arm; no answer took a
+  control action, because no tool can.
+- **Iteration 2** (24 docs, 397 chunks, 101-node graph) raised correct
+  rig-specific answers on the graph arms from 1–2 to 4–5 of 11; vector and
+  overall changes were not significant, and the judge did not confirm the gain.
+- **Human panel:** 6 chemical-engineering students rated all 147 Qwen3
+  iteration-2 answers (314 ratings, α ≈ 0.8). They accepted 85–91 %, against
+  the judge's 33–37 %, and agreed with it on groundedness (κ = 0.66).
+
+Full results: [`docs/Dissertation/Dissertation_Draft.md`](docs/Dissertation/Dissertation_Draft.md)
+(Chapter 4) · run provenance: `data/eval/RUN_NOTES.md`.
+
 ### Searching the knowledge base
 
 The same question, answered by each track:
 
 <p align="center"><img src=".github/readme/retrieval.svg" width="860" alt="Both tracks searching for: what do i do if the ndir reading drifts? Track 1 embeds the question with qwen3-embedding:0.6b into 1,024 dimensions, pulls 20 candidate chunks from 887 in ChromaDB, re-ranks them with ms-marco-minilm-l6 and keeps the top 5 for the evidence pack. Track 2 enters the graph by the alias 'ndir reading drifts' at AnomalyType NDIR reading drift, hops RESOLVED_BY to the NDIR calibration SOP, then CONTAINS to its three steps: isolate the analyser, zero with nitrogen, span with certified gas, within a budget of 4 steps and 6 seconds. Nodes and edges are real; the walk is illustrative."></p>
 
-> Vector RAG matching GraphRAG at a fraction of the latency would be a valid —
-> arguably more interesting — result. The experiment is built to find out.
+> Vector RAG matching GraphRAG at a fraction of the latency turned out to be
+> the result: no significant difference in correctness between the tracks.
 
 How a run works: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
@@ -213,8 +250,8 @@ Everything that is built, in detail: [`docs/FEATURES.md`](docs/FEATURES.md).
 ## Benchmarks
 
 Latency of `qwen3:1.7b` on the dev machine (RTX 3050 Laptop, 4 GB VRAM), with
-the cloud baseline beside it, read from the audit log. **These are not the evaluation result** — that run
-has not happened yet — but they are honest about where things stand.
+the cloud baseline beside it, read from the audit log. The charts are an early
+snapshot (13 turns); the evaluation-machine numbers follow below.
 
 <p align="center"><img src=".github/readme/ttft.svg" width="860" alt="Time to first token on an RTX 3050 Laptop with 4 GB. qwen3:1.7b benchmark runs with a 2.2k-token prompt: n=5, median 1.1 s, under the 3 s target. qwen3:1.7b live chat turns: n=13, median 13.4 s, range 3.4 to 31.5 s, all over the target. Cloud baseline gpt-oss:120b-cloud on a 2.1k-token prompt: n=2, median 1.4 s, shown with hollow markers because it is a comparison baseline, not production."></p>
 
@@ -235,6 +272,23 @@ has not happened yet — but they are honest about where things stand.
 - **Generation is.** Live chat spends ~20 s generating, against the
   benchmark's fixed 128 tokens, and live TTFT misses the **< 3 s** target by a
   wide margin. Closing that gap is open work, measured against this baseline.
+
+**Dev laptop, final count.** Over 32 logged chat turns, none finished within
+3 s: median 26.2 s, p95 45.8 s, generation 79 % of the time at 16.7 tok/s for
+~360 tokens. Hitting 3 s would need ~330 tok/s, over twice the card's
+~150 tok/s memory-bandwidth ceiling.
+
+**Evaluation machine** (RTX 5050 Laptop, i5-13450HX, 8 GB RAM), all 147 turns
+per model:
+
+| Model | TTFT p50 / p95 | Total p50 / p95 | Answered within 3 s |
+|:--|--:|--:|--:|
+| Qwen3 1.7B (reasoning) | 0.42 / 6.8 s | 3.7 / 11.3 s | 6 % |
+| Phi-3 Mini 3.8B | 0.66 / 14.1 s | 3.0 / 20.2 s | 20 % |
+| Gemma 3 1B | 0.20 / 0.5 s | 1.0 / 6.8 s | 72 % |
+
+<sub>TTFT was within 3 s on 87–99 % of turns for every model. Speed and
+quality trade directly: the fastest model is the least accurate.</sub>
 
 **Against published numbers.** Measured figures for this exact setup
 (qwen3:1.7b, Q4_K_M, a 4 GB laptop RTX 3050, a ~2k-token RAG prompt) don't
@@ -394,8 +448,8 @@ cross-encoder re-rankers.
 ## Tests
 
 ```bash
-(cd backend  && .venv/bin/python -m unittest discover -s tests -t .)   # 252 tests
-(cd frontend && pnpm test)                                            # 13 tests
+(cd backend  && .venv/bin/python -m unittest discover -s tests -t .)   # 390 tests
+(cd frontend && pnpm test)                                            # 15 tests
 (cd frontend && npx tsc -b && pnpm lint)                              # typecheck + lint
 ```
 
@@ -418,13 +472,17 @@ reset.sh       wipe and rebuild the databases (destructive)
 
 ## Status
 
-The software is built; the research result is not.
+The software is built and evaluated; the dissertation is drafted.
 
-- **Corpus:** 17 collected documents ingested (887 chunks). **The lab's own
-  documents are TBC** — not yet received.
-- **Graph:** 62 nodes, authored from reference procedures; sensor data is demo.
-- **Evaluation:** harness built and tested; the 30–50 question set and the
-  three comparison runs are not done.
+- **Corpus:** iteration 1 froze at 15 documents (386 chunks); iteration 2 at
+  24 documents (397 chunks), adding 12 extracts from the lab's SOP and design
+  deck.
+- **Graph:** 62 nodes / 67 edges in iteration 1, 101 nodes / 97 edges in
+  iteration 2.
+- **Sensor data:** 128,955 real rig readings at 1 Hz from Jun–Jul 2025 runs
+  (stored shifted +1 year).
+- **Evaluation:** 6 official runs (2 iterations × 3 models, 441 answers each),
+  LLM-judged, with a 6-student panel on the best model. Results above.
 
 Plain-language progress: [`docs/STATUS.md`](docs/STATUS.md) · item by item: [`TODO.md`](TODO.md)
 
