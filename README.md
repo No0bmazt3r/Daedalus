@@ -427,6 +427,15 @@ zones below the safety boundary; nothing it does can reach the plant.
 The only thing that crosses the boundary is new readings coming **up**: the
 rig's `daedalus/link.py` posts rows to `/api/ingest` with a token.
 
+### Inside each tier
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/architecture-tiers-dark.png">
+  <img src=".github/readme/architecture-tiers.png" width="100%" alt="Daedalus in tiers. Tier 1, presentation: Chat, Ariadne's Thread, The Forge and the SCADA chat tab inside CO2SorptionDT. Tier 2, application, FastAPI on the laptop: safety and intent (safety guard, intent classifier), retrieval (Track 1 vector RAG, Track 2 agentic GraphRAG) and grounding (33 deterministic tools, the validator). Tier 3A, data: the sensor DB opened read-only, ChromaDB with 24 documents and 397 chunks, the 101-node graph and the turn logs. Tier 3B, models: local SLMs on Ollama, the rig PC posting readings to /api/ingest as the only writer, and advanced cloud, MCP and web search, off by default. Alongside, an evaluation column: 405 tests, the frozen 441-answer evaluation, the six-student human panel and daedalus.sh.">
+</picture>
+
+<sub>Sources: [`.github/readme/architecture-tiers.html`](.github/readme/architecture-tiers.html) and its dark version.</sub>
+
 Five separate stores, so a fault in ingestion or logging physically cannot
 reach the sensor data of record:
 
