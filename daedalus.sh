@@ -76,6 +76,10 @@ require_supported_platform() {
     windows) fail "native Windows is not supported — run .\\daedalus.ps1 in PowerShell; it sets up WSL and continues there" ;;
     unknown) warn "unrecognised OS '$PLATFORM_NAME' — checking anyway" ;;
   esac
+  # WSL 1 has no Linux kernel, so the code-execution sandbox (namespaces) can't work.
+  if [ "$PLATFORM_WSL" = 1 ] && ! grep -qiE 'wsl2|microsoft-standard' /proc/version; then
+    fail "this is WSL 1 — Daedalus needs WSL 2: in PowerShell run 'wsl --set-version <distro> 2'"
+  fi
 }
 
 cmd_doctor() {

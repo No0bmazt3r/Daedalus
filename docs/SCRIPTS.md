@@ -7,7 +7,7 @@ Three entry points at the repo root, sharing one helper library:
 ```
 daedalus.sh    run it            doctor · setup · dev · start · stop · status · migrate
                flags             --with-search · --yes
-daedalus.ps1   windows           a doorway: offers WSL if missing, then forwards any command to daedalus.sh
+daedalus.ps1   windows           a doorway: checks Windows can run WSL 2, offers to install it, then forwards to daedalus.sh (sync/reset to their scripts)
 sync.sh        fix it            after a git pull — safe, re-runnable, destroys nothing
 reset.sh       start over        wipe and rebuild the databases — destructive
 scripts/

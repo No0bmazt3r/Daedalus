@@ -100,6 +100,41 @@ All the logic lives in one script, `daedalus.sh`. No shell ships with all
 three systems (Windows has no bash; macOS and Linux have no PowerShell), so
 `daedalus.ps1` is only a doorway that forwards into WSL.
 
+**On Windows, clone once, preferably inside WSL.** Open Ubuntu, `git clone`
+into `~/Daedalus` and run `./daedalus.sh setup` there; you won't need
+`daedalus.ps1`. Cloning on a Windows drive and running `.\daedalus.ps1` uses
+the same single copy through WSL, just slower.
+
+<details>
+<summary><b>Why Windows needs WSL</b></summary>
+
+The chat, databases and dashboard would run on Windows, but the agent's
+code-execution tools use features only Unix has:
+
+| Piece | What it does | Why Windows can't |
+|:--|:--|:--|
+| Python `resource` | CPU, memory and file-size limits on code the agent runs | Unix-only module; the import fails |
+| `preexec_fn` | Applies those limits as the child process starts | Needs Unix fork/exec |
+| bubblewrap | Sandboxes the agent's commands away from your files | Built on Linux namespaces |
+| `bash` tool, `daedalus.sh` | Shell commands and setup | No bash on Windows |
+
+WSL 2 runs a real Linux kernel, so the same code runs unchanged. WSL 1 does
+not (it translates Linux calls), so the sandbox needs WSL 2.
+
+Before handing over, `daedalus.ps1` checks:
+
+- Windows 10 version 2004 (build 19041) or Windows 11, 64-bit, run from 64-bit PowerShell
+- CPU virtualization (VT-x / AMD-V) enabled in BIOS
+- WSL installed with a Linux distro (offers `wsl --install -d Ubuntu`, which needs admin rights and a restart)
+- the distro is WSL 2 (offers `wsl --set-version <distro> 2`), starts, and has bash
+- it skips Docker Desktop's distros, uses the one the repo lives in when opened via `\\wsl$`, otherwise `$env:DAEDALUS_WSL_DISTRO`, the default distro, then Ubuntu
+
+It also warns about a checkout on a Windows drive (slow) and a Windows install
+of Ollama (WSL can't reach it at `localhost`). `.\daedalus.ps1 sync` and
+`.\daedalus.ps1 reset` run `sync.sh` and `reset.sh`.
+
+</details>
+
 ```bash
 git clone <repo> && cd Daedalus
 ./daedalus.sh doctor       # just check: OS, python, node, pnpm, git, curl, ollama, disk, RAM, GPU, ports
@@ -407,6 +442,9 @@ To point Daedalus at a **real reactor database**, put it (or a symlink) at
 | Sensor answers say there's no data | The sensor DB is empty. Settings → System → Storage Health → *Generate demo data* |
 | Cloud models, Search or Integrations are missing | You're in Simple mode, the local-only default. Settings → General → **Advanced** |
 | Broken after a `git pull` | `./sync.sh` — installs new deps, backfills `.env`, applies migrations |
+| Windows: "virtualization is turned off" | Enable Intel VT-x / AMD-V (SVM) in BIOS/UEFI, then re-run `.\daedalus.ps1 setup` |
+| Windows: Ollama installed but chat can't reach it | WSL 2 has its own network. Let setup install Ollama inside WSL, or set `networkingMode=mirrored` under `[wsl2]` in `%USERPROFILE%\.wslconfig` |
+| Windows: script blocked by execution policy | `powershell -ExecutionPolicy Bypass -File .\daedalus.ps1 setup` |
 | `reset.sh` refuses to run | Daedalus is still running. Stop it (Ctrl-C) first — deleting a live SQLite file corrupts it |
 
 ## Architecture
