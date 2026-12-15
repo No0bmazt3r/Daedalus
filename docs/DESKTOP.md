@@ -23,6 +23,18 @@ The desktop app listens on **`http://localhost:8765`** (the dev server uses 8000
 MainUI finds either one by itself. Settings →
 Rig connection shows the address for the install you have open.
 
+**MainUI in WSL, Daedalus on Windows:** WSL2's default network is separate, so
+`localhost` inside WSL is Linux, not Windows, and MainUI can't reach the app. Turn
+on mirrored networking once (Windows 11 22H2+): put
+
+```ini
+[wsl2]
+networkingMode=mirrored
+```
+
+in `%UserProfile%\.wslconfig`, run `wsl --shutdown`, then reopen WSL. Daedalus
+listens only on this PC's `localhost` on purpose: never on the network.
+
 ## Updating
 
 Installed apps check this repo's releases (`github.com/No0bmazt3r/Daedalus`) at launch and

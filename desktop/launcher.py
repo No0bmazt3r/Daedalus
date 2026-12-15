@@ -33,6 +33,7 @@ from pathlib import Path
 
 APP = "Daedalus"
 DEFAULT_PORT = 8765                 # not 8000, so a dev server can run beside it
+MIN_SPLASH_S = 4.0                  # the splash's rings take ~1.8 s to draw in; never cut them short
 FROZEN = getattr(sys, "frozen", False)
 # PyInstaller unpacks into _MEIPASS; a checkout runs from desktop/.
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -385,10 +386,12 @@ def main() -> None:
             print(holder["error"])
 
     def boot() -> None:
+        shown = time.time()
         threading.Thread(target=serve, daemon=True).start()
         deadline = time.time() + 180               # first launch builds every database
         while time.time() < deadline and "error" not in holder:
             if getattr(holder.get("server"), "started", False):
+                time.sleep(max(0.0, MIN_SPLASH_S - (time.time() - shown)))   # a fast start still shows it
                 window.evaluate_js("document.body.classList.add('done')")  # fade the splash out
                 time.sleep(0.35)
                 window.load_url(f"http://127.0.0.1:{port}/?t={token}")

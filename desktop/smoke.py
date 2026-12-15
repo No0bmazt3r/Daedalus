@@ -4,8 +4,10 @@
 
 Starts it with `--headless` against an empty, throwaway data folder, then checks
 what a fresh install must do: answer the liveness probe, serve the UI, lock the
-API without the window's cookie, keep the rig link behind its own token, and
-start with an empty knowledge graph. Exit code 0 = releasable. Stdlib only, so
+API without the window's cookie, keep the rig link behind its own token, start
+with an empty knowledge graph and, signed in with the launch token, open the
+vector store (chromadb, which proves a trimmed bundle still works) and find every
+store empty: no chats, logs, readings, documents or vectors. Exit code 0 = releasable. Stdlib only, so
 it runs on the bare runner Python.
 """
 
@@ -87,11 +89,17 @@ def main() -> int:
         got = {p: status(p) for p in EXPECT}
         graph = next(home.glob("*/config/knowledge_graph.yaml"), None)
         empty = graph is not None and graph.read_text().split() == ["nodes:", "[]", "edges:", "[]"]
-        vector = signed_in_vector_store(url[0] if url else "")
+        stores, why = signed_in_catalogue(url[0] if url else "")
+        vector = why or vector_store_error(stores)
+        # A fresh install ships no data: every chat, log, reading, document and
+        # vector table has 0 rows (None = that database isn't created yet).
+        stale = [f"{s['store']}.{t['name']}={t['rows']}" for s in stores
+                 for t in s.get("tables", []) if t.get("rows") not in (0, None)]
         summary(exe, [("starts and answers /api/health", True),
                       *((f"{WHAT[p]} ({p} → {want})", got[p] == want) for p, want in EXPECT.items()),
                       ("fresh install has an empty knowledge graph", empty),
-                      ("signed in: the vector store (chromadb) opens", vector == "")])
+                      ("signed in: the vector store (chromadb) opens", vector == ""),
+                      ("no stale data: every store is empty", not why and not stale)])
         wrong = {p: (got[p], want) for p, want in EXPECT.items() if got[p] != want}
         if wrong:
             return fail(home, "unexpected answers: " + ", ".join(
@@ -100,8 +108,10 @@ def main() -> int:
             return fail(home, f"a fresh install must start with an empty graph, found {graph}")
         if vector:
             return fail(home, f"the vector store did not open: {vector}")
+        if stale:
+            return fail(home, "a fresh install must be empty, found rows in: " + ", ".join(stale))
         print("smoke test passed:", ", ".join(f"{p} {w}" for p, w in EXPECT.items()),
-              "+ empty graph + vector store")
+              "+ empty graph + vector store + every store empty")
         return 0
     finally:
         proc.terminate()
@@ -111,18 +121,24 @@ def main() -> int:
             proc.kill()
 
 
-def signed_in_vector_store(url: str) -> str:
+def signed_in_catalogue(url: str) -> tuple[list[dict], str]:
     """Trade the launch token for the window's cookie, as the window does, then
-    read the store catalogue, which opens chromadb. '' = it opened, else why not."""
+    read the store catalogue (every table's row count; it opens chromadb too).
+    Returns (stores, '') or ([], why it failed)."""
     if "?t=" not in url:
-        return "the app printed no sign-in URL"
+        return [], "the app printed no sign-in URL"
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     try:
         opener.open(url, timeout=10).read()
         with opener.open(BASE + "/api/logs/catalogue", timeout=60) as r:
             stores = json.load(r)["stores"]
     except Exception as e:  # noqa: BLE001
-        return f"catalogue request failed: {e}"
+        return [], f"catalogue request failed: {e}"
+    return stores, ""
+
+
+def vector_store_error(stores: list[dict]) -> str:
+    """'' if chromadb opened, else why not."""
     vector = next((s for s in stores if s.get("store") == "vector"), None)
     if vector is None:
         return "no vector store in the catalogue"

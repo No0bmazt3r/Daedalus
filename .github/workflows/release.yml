@@ -105,8 +105,8 @@ jobs:
           b_ran="$(grep -oP '^Ran \K[0-9]+' "$RUNNER_TEMP/backend.log" | tail -1 || true)"
           b_skip="$(grep -oP 'skipped=\K[0-9]+' "$RUNNER_TEMP/backend.log" | tail -1 || true)"
           d_ran="$(grep -oP '^Ran \K[0-9]+' "$RUNNER_TEMP/desktop.log" | tail -1 || true)"
-          f_ran="$(grep -oP 'ℹ tests \K[0-9]+' "$RUNNER_TEMP/frontend.log" | tail -1 || true)"
-          f_fail="$(grep -oP 'ℹ fail \K[0-9]+' "$RUNNER_TEMP/frontend.log" | tail -1 || true)"
+          f_ran="$(grep -oP '^(ℹ|#) tests \K[0-9]+' "$RUNNER_TEMP/frontend.log" | tail -1 || true)"
+          f_fail="$(grep -oP '^(ℹ|#) fail \K[0-9]+' "$RUNNER_TEMP/frontend.log" | tail -1 || true)"
           {
             echo "### Tests"
             echo "| Suite | What it checks | Count | Result |"
@@ -154,9 +154,11 @@ jobs:
       - name: Upload the .deb
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux
+          # e.g. Daedalus-v0.1.0-linux-deb.zip (a trial build says the branch: -main-)
+          name: Daedalus-${{ github.ref_name }}-linux-deb
           path: dist/*.deb
           if-no-files-found: error
+          compression-level: 0   # the installer is already compressed; zipping again only costs time
 
   windows:
     name: "2 · Build + smoke test · Windows (.exe)"
@@ -200,9 +202,11 @@ jobs:
       - name: Upload the installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows
+          # e.g. Daedalus-v0.1.0-windows-installer.zip (a trial build says the branch: -main-)
+          name: Daedalus-${{ github.ref_name }}-windows-installer
           path: dist/*.exe
           if-no-files-found: error
+          compression-level: 0   # the installer is already compressed; zipping again only costs time
 
   release:
     name: "3 · Publish the GitHub release"
