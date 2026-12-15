@@ -312,7 +312,9 @@ export function Sidebar({ onClose, onOpenTheme, onOpenSettings, onOpenForge, onO
   const [confirm, confirmDialog] = useConfirm()
   const { isIncognito } = useSettings()
   const navigate = useNavigate()
-  const { show } = useUiPrefs()
+  const { show, profile } = useUiPrefs()
+  // The onboarding answer; a fresh install that skipped it shows a neutral label.
+  const userName = profile?.name || 'You'
   const [filter, setFilter] = useState('')
   const [searching, setSearching] = useState(false)
 
@@ -542,13 +544,13 @@ export function Sidebar({ onClose, onOpenTheme, onOpenSettings, onOpenForge, onO
         <DropdownMenu>
           <DropdownMenuTrigger className="flex items-center justify-between p-2 rounded-md hover:bg-[color-mix(in_srgb,var(--text-main)_9%,transparent)] cursor-pointer transition-colors w-full border-none outline-none">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full theme-bg-primary zone-toggle-active flex items-center justify-center font-bold theme-text-on-primary text-xs">S</div>
-              <span className="text-sm font-medium">Sharvin</span>
+              <div className="w-8 h-8 rounded-full theme-bg-primary zone-toggle-active flex items-center justify-center font-bold theme-text-on-primary text-xs">{userName[0].toUpperCase()}</div>
+              <span className="text-sm font-medium">{userName}</span>
             </div>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64 theme-card theme-border theme-text p-2">
             <div className="flex flex-col px-2 py-2 mb-1">
-              <span className="font-semibold text-base">Sharvin</span>
+              <span className="font-semibold text-base">{userName}</span>
             </div>
             <DropdownMenuSeparator className="theme-border my-1 border-b" />
             <DropdownMenuItem onClick={onOpenTheme} className="py-2.5 px-2 cursor-pointer hover:bg-[color-mix(in_srgb,var(--text-main)_9%,transparent)] rounded-md">

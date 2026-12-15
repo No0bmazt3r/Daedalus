@@ -27,7 +27,7 @@ from .chat.api import assistant, chat, persona, sessions
 from .db import corpus_store, migrations, paths, sqlite_util
 from .forge import hardware
 from .forge.api import background_jobs, embeddings, forge, providers
-from .system import app_logs, live_events
+from .system import app_logs, live_events, session_guard
 from .system.api import events, google, health, ingest, logs, maintenance, prefs, rig_chat, system
 from .thread.api import thread
 from .tools.api import mcp, search, tools
@@ -135,6 +135,11 @@ app.add_middleware(
     allow_methods=["GET", "PUT", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
+
+# The desktop app's per-launch lock (`desktop/launcher.py`): no route sees a
+# request it refuses. Unset under dev/start.
+if os.environ.get("DAEDALUS_SESSION_TOKEN"):
+    app.add_middleware(session_guard.SessionGuard, token=os.environ["DAEDALUS_SESSION_TOKEN"])
 
 # Any successful write under these prefixes tells every open view to re-read,
 # so a change made in one window shows in all the others straight away.

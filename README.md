@@ -175,6 +175,35 @@ Every command, flag and safeguard: [`docs/SCRIPTS.md`](docs/SCRIPTS.md).
 While the app runs, FastAPI serves interactive API docs at
 **<http://localhost:8000/docs>** — every endpoint, with a *Try it out* button.
 
+### Desktop app
+
+The same app as a normal installed program: a native window, no WSL, no
+terminal, nothing else to install except Ollama. It starts empty: no
+documents, no graph nodes, no readings.
+
+| Build on | Command | Makes |
+|:--|:--|:--|
+| Windows | `.\daedalus.ps1 package` | `dist\Daedalus-Setup-<version>.exe`: per-user install, no admin, optional Ollama download |
+| Linux | `./daedalus.sh package` | `dist/daedalus_<version>_amd64.deb`: `sudo apt install ./dist/daedalus_*.deb` |
+
+**Releasing:** set `version="x.y.z"` in `backend/app/main.py`, commit, then
+`git tag vx.y.z && git push origin vx.y.z`. GitHub Actions
+(`.github/workflows/release.yml`) runs the tests, builds both installers,
+smoke-tests each one (built and installed), and opens a **draft** release with
+`SHA256SUMS.txt` and build attestations. Check the installer, then press
+Publish. To try the builds without releasing: Actions → Release → Run workflow.
+
+To build locally instead: each OS builds its own installer (no cross-building, no macOS yet). The Windows
+build needs Python 3.12 and Inno Setup 6 for Windows; the Linux build needs
+WebKitGTK (`build.sh` prints the `apt` line). Both are unsigned, so Windows
+shows SmartScreen once: **More info → Run anyway**.
+
+- **Data:** `%LOCALAPPDATA%\Daedalus` or `~/.local/share/daedalus`. Uninstalling keeps it.
+- **Port:** `127.0.0.1:8765` (not 8000, so it can run beside `dev`); change `port` in `desktop.json` there. Point MainUI's Daedalus URL at the same port and pair it with a rig token as usual.
+- **Security:** a random token per launch locks the API to the app's window (`backend/app/system/session_guard.py`); the rig link keeps its own tokens.
+- **Not in the desktop app on Windows:** the agent's `bash`/`python` tools (no sandbox there). On Linux `bash` works with bubblewrap; `python` needs a source install.
+- **Debugging:** `daedalus --headless` runs the server alone and prints the URL; the window's log is `logs/desktop.log` in the data folder.
+
 ## Why
 
 - **Local by default — one switch.** Settings → General → **Simple** (the

@@ -10,6 +10,7 @@
 #   .\daedalus.ps1 dev          same as ./daedalus.sh dev, and so on
 #   .\daedalus.ps1 sync         same as ./sync.sh
 #   .\daedalus.ps1 reset        same as ./reset.sh
+#   .\daedalus.ps1 package      the desktop installer, built natively (desktop\build.ps1)
 #
 # Pick a distro other than the default: $env:DAEDALUS_WSL_DISTRO = 'Ubuntu-24.04'
 # Blocked by the execution policy? powershell -ExecutionPolicy Bypass -File .\daedalus.ps1 setup
@@ -45,6 +46,12 @@ if ($build -lt 19041) {
   Fail "Windows build $build is too old for WSL 2 (needs 19041+: Windows 10 version 2004, or Windows 11)." 'Update Windows (Settings > Windows Update), then run this again.'
 }
 Ok "Windows build $build, $arch"
+
+# The desktop app is built with Windows' own Python, so it skips everything WSL.
+if ($args.Count -gt 0 -and $args[0] -eq 'package') {
+  & (Join-Path $PSScriptRoot 'desktop\build.ps1')
+  exit $LASTEXITCODE
+}
 
 # WSL 2 is a small virtual machine, so CPU virtualization must be on in the
 # firmware. A running hypervisor (WSL, Hyper-V) hides that flag, so check it first.

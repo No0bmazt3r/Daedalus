@@ -1,0 +1,7 @@
+# The desktop build: the backend's packages plus the window and the freezer.
+-r ../backend/requirements.txt
+pywebview>=5.3
+pyinstaller>=6.10
+# Linux draws the window with WebKitGTK through PyGObject; Windows uses WebView2
+# through pythonnet, which pywebview pulls in itself.
+PyGObject>=3.48; sys_platform == "linux"

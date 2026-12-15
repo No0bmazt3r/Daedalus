@@ -128,10 +128,12 @@ function AppShell() {
   // Auto-detect: the assistant's clock follows this browser unless a zone is picked in Settings.
   useEffect(() => { void reportBrowserTimezone() }, [])
 
-  const { keybinds } = useUiPrefs()
+  const { keybinds, profile } = useUiPrefs()
   const {
-    isIncognito, setIsIncognito, noModelPromptOpen, dismissNoModelPrompt,
+    isIncognito, setIsIncognito, noModelPromptOpen, dismissNoModelPrompt, ollamaUp, refreshModels,
   } = useSettings()
+  // Onboarding already says what is missing; the dialog on top would hide it.
+  const onboarding = !!profile && !profile.onboarded
   const { sessions, activeSessionId, newChat, remove, selectSession } = useSessions()
 
   /** Close whatever is in front, in the order the windows stack. */
@@ -394,22 +396,30 @@ function AppShell() {
 
         {/* Zero local models: nothing can answer, summarise or benchmark. */}
         <ConfirmDialog
-          open={noModelPromptOpen && confirmDelete === null}
-          title="No model installed"
-          body={
+          open={noModelPromptOpen && confirmDelete === null && !onboarding}
+          title={ollamaUp ? 'No model installed' : "Ollama isn't running"}
+          body={!ollamaUp ? (
+            <>
+              Daedalus answers through Ollama, and it did not reply. If it is not installed, get
+              it from <strong className="theme-text">ollama.com/download</strong> (on Linux:{' '}
+              <code className="theme-text">curl -fsSL https://ollama.com/install.sh | sh</code>).
+              If it is installed, start it, then check again.
+            </>
+          ) : (
             <>
               There are zero models in the system. Please add a model first, before starting
               any task. Open <strong className="theme-text">The Forge</strong>, pick one that
               fits this machine, and pull it. If you already have models, check that Ollama is
               running.
             </>
-          }
-          confirmLabel="Open The Forge"
+          )}
+          confirmLabel={ollamaUp ? 'Open The Forge' : 'Check again'}
           cancelLabel="Later"
           danger
           onConfirm={() => {
             dismissNoModelPrompt()
-            openForge()
+            if (ollamaUp) openForge()
+            else refreshModels()
           }}
           onCancel={dismissNoModelPrompt}
         />

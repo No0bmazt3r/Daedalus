@@ -28,6 +28,8 @@ dist-ssr
 
 # Backend
 backend/.venv
+desktop/.venv
+desktop/build
 backend/data/
 __pycache__/
 *.py[cod]
