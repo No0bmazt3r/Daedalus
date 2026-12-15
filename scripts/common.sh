@@ -343,6 +343,17 @@ wait_for_api() {
   printf '\n'; return 1
 }
 
+# The Linux installer unpacks a .tar.zst and stops if zstd is missing.
+ollama_fix() {
+  if [ "$(uname -s)" = "Darwin" ]; then printf 'brew install ollama'; return; fi
+  if ! have zstd; then
+    if have apt-get; then printf 'sudo apt-get update && sudo apt-get install -y zstd && '
+    elif have dnf; then printf 'sudo dnf install -y zstd && '
+    elif have pacman; then printf 'sudo pacman -S --noconfirm zstd && '; fi
+  fi
+  printf 'curl -fsSL https://ollama.com/install.sh | sh'
+}
+
 check_ollama() {
   local url; url="$(host_ollama_url)"
   [ -n "$url" ] || url="http://localhost:11434"
@@ -357,10 +368,15 @@ check_ollama() {
     info "Ollama is installed but not running. Attempting to start it automatically..."
     local started=0
     if [ "$(uname -s)" = "Linux" ]; then
-      if have systemctl && systemctl list-unit-files ollama.service >/dev/null 2>&1; then
+      # /run/systemd/system: systemd is actually running (often not on WSL).
+      if [ -d /run/systemd/system ] && systemctl list-unit-files ollama.service >/dev/null 2>&1; then
         sudo systemctl start ollama >/dev/null 2>&1 && started=1
       elif have brew && brew services list 2>/dev/null | grep -q '^ollama'; then
         brew services start ollama >/dev/null 2>&1 && started=1
+      else
+        # ponytail: no service manager → background `ollama serve`; it stops when WSL shuts down.
+        mkdir -p logs; nohup ollama serve >>logs/ollama.log 2>&1 &
+        started=1
       fi
     elif [ "$(uname -s)" = "Darwin" ]; then
       if have brew && brew services list 2>/dev/null | grep -q '^ollama'; then
@@ -378,6 +394,8 @@ check_ollama() {
       fi
     fi
     info "Could not start it automatically. Start it with 'ollama serve' in another terminal."
+  elif [[ "${OFFERED:-}" == *" ollama "* ]]; then
+    :                                        # setup's doctor step already offered it
   else
     info "Ollama is not installed on your machine."
     if [ -t 0 ]; then
@@ -397,7 +415,7 @@ check_ollama() {
               fi
             else
               say "    Running Linux installer (may prompt for sudo)..."
-              if curl -fsSL https://ollama.com/install.sh | sh; then
+              if bash -c "$(ollama_fix)"; then
                 ok "Install complete!"
               fi
             fi

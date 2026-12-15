@@ -88,9 +88,13 @@ python_fix() {
   esac
 }
 
-ollama_fix() {
-  if [ "$PLATFORM_OS" = "macos" ]; then printf 'brew install ollama'
-  else printf 'curl -fsSL https://ollama.com/install.sh | sh'; fi
+# npm, not corepack: `corepack enable` writes into /usr/bin (EACCES without
+# sudo) and old corepack (0.24) can't launch current pnpm. sudo only when npm's
+# global prefix isn't ours (distro node); the disable drops a broken shim.
+pnpm_fix() {
+  local sudo=""; [ -w "$(npm config get prefix 2>/dev/null)/lib" ] || sudo="sudo "
+  local off=""; have corepack && off="${sudo}corepack disable pnpm 2>/dev/null; "
+  printf '%s%snpm install -g pnpm' "$off" "$sudo"
 }
 
 doctor_check() {
@@ -110,9 +114,10 @@ doctor_check() {
     if version_ge "$v" "$MIN_NODE"; then row "node" ok "$v$by"; else row "node" old "$v (need $MIN_NODE+)" "$(node_fix)"; fi
   else row "node" missing "not found" "$(node_fix)"; fi
 
-  if have pnpm; then row "pnpm" ok "$(pnpm --version 2>/dev/null)"
-  elif have corepack; then row "pnpm" missing "not enabled" "corepack enable pnpm"
-  elif have npm; then row "pnpm" missing "not found" "npm install -g pnpm"
+  # `pnpm --version`, not just `have pnpm`: a corepack shim can exist and still
+  # fail (old corepack can't run current pnpm).
+  if have pnpm && v="$(pnpm --version 2>/dev/null)"; then row "pnpm" ok "$v"
+  elif have npm; then row "pnpm" missing "$(have pnpm && echo broken || echo 'not found')" "$(pnpm_fix)"
   else row "pnpm" missing "needs node first" ""; fi
 
   for t in git curl; do
@@ -208,7 +213,7 @@ doctor_install() {
           # nvm reads unset variables, which `set -u` would turn into an exit.
           set +u; export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use "$NODE_VERSION" >/dev/null 2>&1 || true; set -u
         fi
-        hash -r
+        hash -r                             # forget a stale path, e.g. a removed /usr/bin/pnpm
       else
         err "$name: the install failed — run the command above yourself to see why"
       fi
