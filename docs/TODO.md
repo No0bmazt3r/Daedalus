@@ -1,6 +1,6 @@
 # Daedalus — Roadmap
 
-Spec: [`docs/PROJECT.md`](docs/PROJECT.md) · Built: [`docs/FEATURES.md`](docs/FEATURES.md) · Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut from FYP2 scope
+Spec: [`docs/PROJECT.md`](PROJECT.md) · Built: [`docs/FEATURES.md`](FEATURES.md) · Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut from FYP2 scope
 
 > **Critical path:** M1 → M2 → M3 → M4 → M6. M5 and M7 can run alongside.
 > Nothing downstream of M3 works until the tool layer is real.
@@ -845,7 +845,7 @@ Layer 9 below for the per-step detail.
 - [x] Ollama management: list, pull (SSE, cancellable), delete
 - [x] Benchmark runner on a RAG-sized prompt, with a warm-up pass. Streams
       progress (SSE) so a multi-minute run shows what it is doing. Methodology
-      and its limitations written up in [`docs/BENCHMARK.md`](docs/BENCHMARK.md)
+      and its limitations written up in [`docs/BENCHMARK.md`](BENCHMARK.md)
 - [x] **Start the TTFT clock on the first token of *either* kind.** Ollama streams
       a reasoning model's chain of thought in `thinking` and leaves `response`
       empty until it finishes. Watching only `response` recorded **no TTFT at
@@ -979,7 +979,7 @@ Layer 9 below for the per-step detail.
       centrepiece of Labyrinth Blueprints, below *(cut from FYP2, 2026-10-01)*
 - [x] The three sidebar modules — **all three built** (Ariadne's Thread on
       2026-10-07, after being cut on 2026-10-01 and put back). Full spec in
-      [`docs/MODULES.md`](docs/MODULES.md); each is a `PROJECT.md` §10.2
+      [`docs/MODULES.md`](MODULES.md); each is a `PROJECT.md` §10.2
       "glass box" promise given a home:
   - [x] **Ariadne's Thread** — provenance *(2026-10-07)*. Joins the seven
         audit tables on `query_id` into one ordered trace — question → intent →
@@ -2075,7 +2075,7 @@ CLI that works the same on Windows, macOS and Linux.
       `useElementSize`), the two unused frontend dependencies, dead backend
       helpers and Chroma's server mode. The theming subsystem (J1) is kept on
       purpose. The audit file was retired 2026-10-10; what was kept on purpose
-      is in [`docs/CODE_MAP.md`](docs/CODE_MAP.md) §7
+      is in [`docs/CODE_MAP.md`](CODE_MAP.md) §7
 - [x] *(2026-11-10)* Answers stored before the `<think>` fix keep the reasoning in their text,
       and are still replayed as history in those chats. Fork from before them,
       or start a new chat

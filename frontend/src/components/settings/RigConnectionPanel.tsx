@@ -121,6 +121,8 @@ export function RigConnectionPanel() {
   if (failure) return <TabError code={failure.status} detail={failure.message} what="The rig tokens could not load." onRetry={() => void load()} />
   if (!tokens) return <SectionsSkeleton sections={[{ icon: Plus, title: 'New token' }, { icon: KeyRound, title: 'Tokens' }]} />
 
+  // MainUI's "Daedalus address": the API port (vite's dev port proxies to 8000).
+  const address = import.meta.env.DEV ? 'http://localhost:8000' : `http://localhost:${window.location.port || '80'}`
   const input = 'w-full rounded-lg border theme-border theme-surface px-3 py-1.5 text-xs theme-text outline-none focus-visible:border-[var(--primary-readable)]'
 
   return (
@@ -132,6 +134,9 @@ export function RigConnectionPanel() {
           MainUI → Daedalus → ⚙ Connection. A token is shown in full only once; Daedalus keeps a hash, so
           a lost token cannot be recovered: revoke it and make another. Daedalus reads the rig; it
           cannot control it.
+        </p>
+        <p className="mt-2 text-xs theme-text-muted">
+          MainUI&apos;s Daedalus address for this install: <code className="font-mono theme-text">{address}</code>
         </p>
       </header>
 

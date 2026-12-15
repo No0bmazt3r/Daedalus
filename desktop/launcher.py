@@ -14,13 +14,17 @@ program, so an install folder can be read-only and an uninstall keeps the data.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import multiprocessing
 import os
 import secrets
+import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -43,13 +47,21 @@ def user_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / APP.lower()
 
 
+DEFAULTS = {"port": DEFAULT_PORT, "check_updates": True, "skip_version": ""}
+
+
 def settings(root: Path) -> dict:
-    # ponytail: port lives in desktop.json, edited by hand; a Settings field when someone asks.
+    # ponytail: port is edited by hand in desktop.json; check_updates by Settings → General.
     root.mkdir(parents=True, exist_ok=True)
     path = root / "desktop.json"
     if not path.exists():
-        path.write_text(json.dumps({"port": DEFAULT_PORT}, indent=2) + "\n")
-    return {"port": DEFAULT_PORT, **json.loads(path.read_text())}
+        path.write_text(json.dumps(DEFAULTS, indent=2) + "\n")
+    return {**DEFAULTS, **json.loads(path.read_text())}
+
+
+def save_setting(root: Path, key: str, value: object) -> None:
+    path = root / "desktop.json"
+    path.write_text(json.dumps({**settings(root), key: value}, indent=2) + "\n")
 
 
 def prepare(root: Path, token: str) -> None:
@@ -103,6 +115,203 @@ def hide_consoles() -> None:
     subprocess.Popen.__init__ = init
 
 
+# ── theme: the splash and the Windows title bar wear the last-used theme ──────
+
+# Daylight, the default theme (DEFAULT_THEME_ID in frontend/src/lib/themes.ts).
+DAYLIGHT = {"bg": "#f0ebe3", "border": "#d4cdc2", "primary": "#c47d5a",
+            "text": "#5a5248", "textMuted": "#8a8278"}
+HEX = "0123456789abcdefABCDEF"
+
+
+def is_hex(v: object) -> bool:
+    return isinstance(v, str) and len(v) == 7 and v[0] == "#" and all(c in HEX for c in v[1:])
+
+
+def saved_colors(root: Path) -> dict:
+    """The saved theme's colours, read straight from prefs.db (before the backend
+    is up). Anything missing or odd falls back to Daylight."""
+    try:
+        with sqlite3.connect(f"file:{root / 'data' / 'prefs.db'}?mode=ro", uri=True) as db:
+            row = db.execute("SELECT value FROM user_prefs WHERE user_id='local' AND key='theme'").fetchone()
+        colors = json.loads(row[0]).get("colors", {}) if row else {}
+    except Exception:  # noqa: BLE001 — no db yet, old schema, bad JSON: all mean "default"
+        colors = {}
+    return {k: colors[k] if is_hex(colors.get(k)) else v for k, v in DAYLIGHT.items()}
+
+
+def splash(colors: dict) -> str:
+    # Only exact #rrggbb values reach the CSS (is_hex), so nothing can be injected.
+    css = (f":root{{--bg:{colors['bg']};--ring:{colors['primary']};--dim:{colors['border']};"
+           f"--text:{colors['text']};--muted:{colors['textMuted']}}}")
+    page = (BUNDLE / "desktop" / "splash.html").read_text(encoding="utf-8")
+    return page.replace("</head>", f"<style>{css}</style>\n</head>", 1)
+
+
+def window_handle() -> int:
+    """This process's top-level window (Windows). Found through user32 rather
+    than the WinForms object, which may only be touched on its own thread."""
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    found: list[int] = []
+    pid = os.getpid()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):  # noqa: ANN001
+        owner = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and ctypes.windll.user32.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+
+    ctypes.windll.user32.EnumWindows(each, 0)
+    return found[0] if found else 0
+
+
+def paint_titlebar(bg: str, text: str, border: str) -> None:
+    """Windows 11 (build 22000+): the title bar takes the theme's colours, over the
+    accent colour Windows would otherwise paint it. Earlier Windows ignores it."""
+    if sys.platform != "win32" or not all(map(is_hex, (bg, text, border))):
+        return
+    import ctypes  # noqa: PLC0415
+
+    hwnd = window_handle()
+    for attr, color in ((35, bg), (36, text), (34, border)):  # DWMWA_CAPTION/TEXT/BORDER_COLOR
+        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+        ref = ctypes.c_int(r | g << 8 | b << 16)                 # COLORREF is 0x00BBGGRR
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ref), 4)
+
+
+# ── updates: GitHub Releases of the public releases-only repo ────────────────
+
+RELEASES = "No0bmazt3r/daedalus-releases"   # installers only; the source stays private
+
+
+def version_tuple(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.lstrip("v").split(".") if x.isdigit())
+
+
+def fetch(url: str, timeout: float = 15) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "Daedalus-desktop",
+                                               "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 — fixed https URLs only
+        return r.read()
+
+
+def asset_name(version: str) -> str:
+    return f"Daedalus-Setup-{version}.exe" if sys.platform == "win32" else f"daedalus_{version}_amd64.deb"
+
+
+class Bridge:
+    """What the page can ask the launcher for, as `window.pywebview.api.*`.
+    Attributes are private: pywebview exposes every public attribute to JS."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._window = None
+        self._latest: dict | None = None
+
+    def theme(self, bg: str, text: str, border: str) -> None:
+        paint_titlebar(bg, text, border)
+
+    def update_settings(self) -> dict:
+        return {"check": bool(settings(self._root)["check_updates"])}
+
+    def set_check_updates(self, on: bool) -> None:
+        save_setting(self._root, "check_updates", bool(on))
+
+    def check_update(self) -> dict | None:
+        """The newer release, or None (up to date, switched off, or offline)."""
+        if not settings(self._root)["check_updates"]:
+            return None
+        from app.main import app  # noqa: PLC0415 — already imported by the server thread
+
+        try:
+            rel = json.loads(fetch(f"https://api.github.com/repos/{RELEASES}/releases/latest"))
+        except Exception:  # noqa: BLE001 — offline or rate-limited: try again later
+            return None
+        version = str(rel.get("tag_name", "")).lstrip("v")
+        if (not version or version_tuple(version) <= version_tuple(app.version)
+                or version == settings(self._root)["skip_version"]):
+            return None
+        assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+        if asset_name(version) not in assets or "SHA256SUMS.txt" not in assets:
+            return None                       # a release still uploading, or one for another OS
+        self._latest = {"version": version, "assets": assets}
+        return {
+            "version": version,
+            "current": app.version,
+            "page": f"https://github.com/{RELEASES}/releases/tag/v{version}",
+            "self_install": sys.platform == "win32",
+            "command": f"sudo apt install ./{asset_name(version)}",
+        }
+
+    def skip_update(self, version: str) -> None:
+        """Later: say nothing more about this version; the next one shows again.
+        Kept here, not in the page: the window's storage is private per launch."""
+        save_setting(self._root, "skip_version", str(version))
+
+    def install_update(self) -> str:
+        """Windows: download the installer, check it against SHA256SUMS.txt, run it
+        silently and quit; it reinstalls in place, keeps the data and reopens the app.
+        Returns an error message, or never returns (the app closes)."""
+        if sys.platform != "win32" or not self._latest:
+            return "No update to install."
+        name, assets = asset_name(self._latest["version"]), self._latest["assets"]
+        try:
+            sums = dict(line.split()[::-1] for line in fetch(assets["SHA256SUMS.txt"]).decode().splitlines()
+                        if len(line.split()) == 2)
+            data = fetch(assets[name], timeout=600)
+        except Exception as e:  # noqa: BLE001
+            return f"The download failed: {e}"
+        if hashlib.sha256(data).hexdigest() != sums.get(name):
+            return "The download did not match its checksum, so it was not run."
+        path = Path(tempfile.mkdtemp(prefix="daedalus-update-")) / name
+        path.write_bytes(data)
+        subprocess.Popen([str(path), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+                          "/CLOSEAPPLICATIONS", "/MERGETASKS=!ollama", "/RELAUNCH=1"])
+        self._window.destroy()
+        return ""
+
+    def open_page(self, url: str) -> None:
+        if url.startswith(f"https://github.com/{RELEASES}/"):
+            import webbrowser  # noqa: PLC0415
+
+            webbrowser.open(url)
+
+
+def uninstall_everything() -> None:
+    """`daedalus --uninstall-everything` (Linux): the app, its data and Ollama,
+    each after a yes. Windows does the same from Settings → Apps → Uninstall."""
+    if sys.platform == "win32":
+        unins = Path(sys.executable).parent / "unins000.exe"   # asks the same questions
+        if unins.exists():
+            subprocess.Popen([str(unins)])
+        return
+
+    def ask(q: str) -> bool:
+        return input(f"{q} [y/N] ").strip().lower() in ("y", "yes")
+
+    def run(*cmd: str) -> None:
+        print("  $", " ".join(cmd))
+        subprocess.run(cmd, check=False)
+
+    root = user_dir()
+    print("Removes Daedalus from this computer. Each part asks first.\n")
+    if root.exists() and ask(f"Delete your Daedalus data ({root}): chats, readings, documents, tokens?"):
+        shutil.rmtree(root)
+        print("  deleted", root)
+    if shutil.which("ollama") and ask("Uninstall Ollama and delete every downloaded model?"):
+        run("sudo", "systemctl", "disable", "--now", "ollama")
+        run("sudo", "rm", "-rf", "/etc/systemd/system/ollama.service", shutil.which("ollama") or "",
+            "/usr/local/lib/ollama", "/usr/share/ollama", str(Path.home() / ".ollama"))
+        run("sudo", "userdel", "ollama")
+        run("sudo", "groupdel", "ollama")
+    if ask("Uninstall the Daedalus app?"):
+        run("sudo", "apt-get", "remove", "-y", "daedalus")
+    print("\nDone.")
+
+
 def message_page(title: str, body: str) -> str:
     return (
         "<body style='background:#111;color:#ddd;font:15px system-ui;padding:40px'>"
@@ -110,7 +319,6 @@ def message_page(title: str, body: str) -> str:
     )
 
 
-STARTING = message_page("Starting Daedalus…", "Opening the databases. This takes a few seconds.")
 
 
 def headless() -> None:
@@ -155,7 +363,12 @@ def main() -> None:
     token = secrets.token_urlsafe(32)
     prepare(root, token)
     hide_consoles()
-    window = webview.create_window(APP, html=STARTING, width=1400, height=900, min_size=(900, 600))
+    colors = saved_colors(root)
+    bridge = Bridge(root)
+    window = webview.create_window(APP, html=splash(colors), width=1400, height=900, min_size=(900, 600),
+                                   background_color=colors["bg"], js_api=bridge)
+    bridge._window = window  # noqa: SLF001
+    window.events.shown += lambda: paint_titlebar(colors["bg"], colors["text"], colors["border"])
     holder: dict = {}
 
     def serve() -> None:
@@ -176,6 +389,8 @@ def main() -> None:
         deadline = time.time() + 180               # first launch builds every database
         while time.time() < deadline and "error" not in holder:
             if getattr(holder.get("server"), "started", False):
+                window.evaluate_js("document.body.classList.add('done')")  # fade the splash out
+                time.sleep(0.35)
                 window.load_url(f"http://127.0.0.1:{port}/?t={token}")
                 return
             time.sleep(0.25)
@@ -193,4 +408,7 @@ if __name__ == "__main__":
     multiprocessing.freeze_support()              # frozen children must not re-run main()
     if not FROZEN:
         sys.path.insert(0, str(BUNDLE / "backend"))
-    headless() if "--headless" in sys.argv else main()
+    if "--uninstall-everything" in sys.argv:
+        uninstall_everything()
+    else:
+        headless() if "--headless" in sys.argv else main()

@@ -71,8 +71,8 @@ export type SkeletonStyle = 'smooth' | 'pixel';
 
 const DEFAULT_SKELETON: SkeletonStyle = 'pixel';
 
-export const DEFAULT_THEME_ID = 'oled';
-const DEFAULT_FONT: FontKey = 'minecraft';
+export const DEFAULT_THEME_ID = 'light'; // Daylight
+const DEFAULT_FONT: FontKey = 'sans'; // Geist
 const DEFAULT_DENSITY: DensityKey = 'comfortable';
 const DEFAULT_UI_SCALE: UiScale = '100';
 export const MAX_CUSTOM_THEMES = 8;

@@ -26,6 +26,7 @@ import { focusComposer, useGlobalShortcuts } from '../hooks/useGlobalShortcuts'
 import { OPEN_SETTINGS_EVENT, OPEN_STORE_EVENT, OPEN_THREAD_EVENT } from '../lib/threadClient'
 import { OPEN_FORGE_EVENT } from '../components/Onboarding'
 import { ToastHost } from '../components/ui/toast'
+import { UpdateNotice } from '../components/UpdateNotice'
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -317,6 +318,7 @@ function AppShell() {
 
           {/* Failed actions, with the reason, from anywhere in the app. */}
           <ToastHost />
+          <UpdateNotice />
 
           {/* Each window mounts the first time it opens and stays mounted, so
               its state survives a close exactly as it did before splitting. */}

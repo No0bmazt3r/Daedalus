@@ -84,13 +84,19 @@ _FONT_STACKS = {
 
 # What a machine with no saved theme paints on its first frame — matches
 # DEFAULT_FONT in themes.ts, so the boot does not flash a different face.
-_DEFAULT_FONT = "minecraft"
+_DEFAULT_FONT = "sans"
 
 # Monocraft is a bitmap face and wants antialiasing off. themes.ts applies the
 # same rule through .font-pixel once React boots; this is the first-frame copy.
 _PIXEL_FONTS = {"minecraft"}
 
 _DENSITY_FONT_SIZE = {"compact": "14px", "spacious": "17px"}
+
+# Daylight, DEFAULT_THEME_ID in themes.ts: what a fresh install paints first.
+DEFAULT_COLORS = {
+    "bg": "#f0ebe3", "sidebar": "#faf6f0", "card": "#ffffff", "border": "#d4cdc2",
+    "primary": "#c47d5a", "text": "#5a5248", "textMuted": "#8a8278",
+}
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -109,6 +115,8 @@ def theme_css() -> Response:
     lines: list[str] = []
 
     colors = theme.get("colors") if isinstance(theme, dict) else None
+    if not isinstance(colors, dict):
+        colors = DEFAULT_COLORS          # no saved theme yet: the default's first frame
     if isinstance(colors, dict):
         for key, var in _COLOR_VARS.items():
             value = colors.get(key)

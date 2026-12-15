@@ -44,10 +44,18 @@ Name: "{autodesktop}\Daedalus"; Filename: "{app}\daedalus.exe"; Tasks: desktopic
 Filename: "{tmp}\OllamaSetup.exe"; Parameters: "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES"; \
   StatusMsg: "Installing Ollama..."; Tasks: ollama; Flags: waituntilterminated
 Filename: "{app}\daedalus.exe"; Description: "Launch Daedalus"; Flags: nowait postinstall skipifsilent
+; An in-app update runs this installer silently with /RELAUNCH=1: reopen the app after.
+Filename: "{app}\daedalus.exe"; Flags: nowait; Check: Relaunch
 
 [Code]
 var
   DownloadPage: TDownloadWizardPage;
+  DeleteData, RemoveOllama: Boolean;
+
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
 
 function OllamaInstalled: Boolean;
 begin
@@ -80,5 +88,43 @@ begin
     finally
       DownloadPage.Hide;
     end;
+  end;
+end;
+
+// ── Uninstall: two opt-in questions, both "No" by default ──────────────────
+// Asked before anything is removed; a silent uninstall (/VERYSILENT, as the
+// updater and CI use) asks nothing and keeps everything.
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  if UninstallSilent then exit;
+  DeleteData := MsgBox('Also delete your Daedalus data?' + #13#10 + #13#10 +
+    'Chats, sensor readings, documents and rig tokens in' + #13#10 +
+    ExpandConstant('{localappdata}\Daedalus') + #13#10 + #13#10 +
+    'This cannot be undone. Choose No to keep it for a later install.',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+  if OllamaInstalled then
+    RemoveOllama := MsgBox('Also uninstall Ollama and delete every model it downloaded?' + #13#10 + #13#10 +
+      'Other apps that use Ollama will stop working.',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+  Unins: String;
+begin
+  if CurUninstallStep <> usPostUninstall then exit;
+  if DeleteData then
+    DelTree(ExpandConstant('{localappdata}\Daedalus'), True, True, True);
+  if RemoveOllama then begin
+    // The tray app and server hold their files open; stop them first.
+    Exec('taskkill.exe', '/F /IM "ollama app.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec('taskkill.exe', '/F /IM ollama.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Unins := ExpandConstant('{localappdata}\Programs\Ollama\unins000.exe');
+    if FileExists(Unins) then
+      Exec(Unins, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    DelTree(ExpandConstant('{%USERPROFILE}\.ollama'), True, True, True);
+    DelTree(ExpandConstant('{localappdata}\Ollama'), True, True, True);
   end;
 end;

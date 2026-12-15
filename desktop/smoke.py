@@ -11,10 +11,13 @@ it runs on the bare runner Python.
 
 from __future__ import annotations
 
+import http.cookiejar
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -26,6 +29,22 @@ EXPECT = {
     "/api/sessions": 401,      # session guard: no cookie, no API
     "/api/ingest/ping": 403,   # rig link: its own lock, unpaired on a fresh install
 }
+WHAT = {
+    "/": "serves the bundled UI",
+    "/api/sessions": "API locked without the window's cookie",
+    "/api/ingest/ping": "rig link locked until paired",
+}
+
+
+def summary(exe: str, rows: list[tuple[str, bool]]) -> None:
+    """A table on the workflow run's page (GITHUB_STEP_SUMMARY); nothing locally."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    lines = [f"### Smoke test: `{exe}`", "| Check | Result |", "|:--|:--|"]
+    lines += [f"| {what} | {'✅ passed' if ok else '❌ failed'} |" for what, ok in rows]
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n\n")
 
 
 def status(path: str) -> int | None:
@@ -43,25 +62,46 @@ def main() -> int:
     home = Path(tempfile.mkdtemp(prefix="daedalus-smoke-"))
     # user_dir() reads these: LOCALAPPDATA on Windows, XDG_DATA_HOME on Linux.
     env = {**os.environ, "LOCALAPPDATA": str(home), "XDG_DATA_HOME": str(home)}
-    proc = subprocess.Popen([exe, "--headless"], env=env)
+    proc = subprocess.Popen([exe, "--headless"], env=env, stdout=subprocess.PIPE, text=True)
+    url: list[str] = []
+
+    def read_url() -> None:                     # "open http://127.0.0.1:8765/?t=<token>"
+        for line in proc.stdout:
+            print(line, end="")
+            if line.startswith("open http") and not url:
+                url.append(line.split()[1])
+
+    threading.Thread(target=read_url, daemon=True).start()
     try:
         for _ in range(360):                       # 3 min: first start builds every database
             if proc.poll() is not None:
+                summary(exe, [("starts and answers /api/health", False)])
                 return fail(home, f"the app exited with code {proc.returncode} before answering")
             if status("/api/health") == 200:
                 break
             time.sleep(0.5)
         else:
+            summary(exe, [("starts and answers /api/health", False)])
             return fail(home, "no answer on /api/health within 3 minutes")
 
-        wrong = {p: (status(p), want) for p, want in EXPECT.items() if status(p) != want}
+        got = {p: status(p) for p in EXPECT}
+        graph = next(home.glob("*/config/knowledge_graph.yaml"), None)
+        empty = graph is not None and graph.read_text().split() == ["nodes:", "[]", "edges:", "[]"]
+        vector = signed_in_vector_store(url[0] if url else "")
+        summary(exe, [("starts and answers /api/health", True),
+                      *((f"{WHAT[p]} ({p} → {want})", got[p] == want) for p, want in EXPECT.items()),
+                      ("fresh install has an empty knowledge graph", empty),
+                      ("signed in: the vector store (chromadb) opens", vector == "")])
+        wrong = {p: (got[p], want) for p, want in EXPECT.items() if got[p] != want}
         if wrong:
             return fail(home, "unexpected answers: " + ", ".join(
-                f"{p} gave {got}, expected {want}" for p, (got, want) in wrong.items()))
-        graph = next(home.glob("*/config/knowledge_graph.yaml"), None)
-        if graph is None or graph.read_text().split() != ["nodes:", "[]", "edges:", "[]"]:
+                f"{p} gave {g}, expected {want}" for p, (g, want) in wrong.items()))
+        if not empty:
             return fail(home, f"a fresh install must start with an empty graph, found {graph}")
-        print("smoke test passed:", ", ".join(f"{p} {w}" for p, w in EXPECT.items()), "+ empty graph")
+        if vector:
+            return fail(home, f"the vector store did not open: {vector}")
+        print("smoke test passed:", ", ".join(f"{p} {w}" for p, w in EXPECT.items()),
+              "+ empty graph + vector store")
         return 0
     finally:
         proc.terminate()
@@ -69,6 +109,24 @@ def main() -> int:
             proc.wait(timeout=20)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def signed_in_vector_store(url: str) -> str:
+    """Trade the launch token for the window's cookie, as the window does, then
+    read the store catalogue, which opens chromadb. '' = it opened, else why not."""
+    if "?t=" not in url:
+        return "the app printed no sign-in URL"
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    try:
+        opener.open(url, timeout=10).read()
+        with opener.open(BASE + "/api/logs/catalogue", timeout=60) as r:
+            stores = json.load(r)["stores"]
+    except Exception as e:  # noqa: BLE001
+        return f"catalogue request failed: {e}"
+    vector = next((s for s in stores if s.get("store") == "vector"), None)
+    if vector is None:
+        return "no vector store in the catalogue"
+    return "" if vector.get("available", True) and not vector.get("error") else str(vector.get("error") or vector)
 
 
 def fail(home: Path, why: str) -> int:

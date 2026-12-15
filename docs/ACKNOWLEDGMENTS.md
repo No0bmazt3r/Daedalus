@@ -53,7 +53,7 @@ Odysseus is **AGPL-3.0**, a strong copyleft licence: a genuine fork or an
 adaptation of its code would oblige Daedalus to be AGPL-3.0 as well, and
 AGPL §13 would additionally require offering the Corresponding Source to
 anyone interacting with it over a network. Daedalus is **MIT** (see
-[`LICENSE`](LICENSE)), which is only tenable because no AGPL code was
+[`LICENSE`](../LICENSE)), which is only tenable because no AGPL code was
 incorporated.
 
 **If Odysseus code is ever copied into this project, that changes.** The

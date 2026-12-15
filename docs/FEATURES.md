@@ -3,7 +3,7 @@
 **What actually exists in the code right now.** [`PROJECT.md`](PROJECT.md)
 describes what the system is *intended* to be; this file describes what is
 *built*. Where they differ, that gap is the work remaining — see
-[`../TODO.md`](../TODO.md).
+[`TODO.md`](TODO.md).
 
 Everything below was read off the source, not from memory. Last checked
 against the code on 2026-10-10.

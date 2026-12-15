@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Cloud, ShieldCheck } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowUpCircle, Cloud, ShieldCheck } from 'lucide-react'
+import { desktop } from '../../lib/desktop'
 import { Switch } from '../ui/switch'
 import { useSettings } from '../../contexts/SettingsContext'
 import { setToolMode, type ToolMode } from '../../lib/toolsClient'
@@ -56,8 +57,35 @@ export function GeneralPanel(_props: { isPeek?: boolean }) {
           }
           muted={mode === 'simple'}
         />
+        <UpdatesFeature />
       </section>
     </div>
+  )
+}
+
+/** Desktop app only: the launcher keeps this in desktop.json, beside the port. */
+function UpdatesFeature() {
+  const [check, setCheck] = useState<boolean | null>(null)
+  useEffect(() => {
+    void desktop().then((api) => api?.update_settings().then((s) => setCheck(s.check)))
+  }, [])
+  if (check === null) return null
+  return (
+    <Feature
+      icon={ArrowUpCircle}
+      title="Check for updates"
+      hint="At launch and every 6 hours, asks github.com whether a newer Daedalus is out, and offers it. Nothing installs without your click. Off: Daedalus never contacts GitHub; install new versions by hand. Works in either mode, like downloading a model in the Forge."
+      control={
+        <Switch
+          checked={check}
+          onChange={(on) => {
+            setCheck(on)
+            void desktop().then((api) => api?.set_check_updates(on))
+          }}
+          label="Check for updates"
+        />
+      }
+    />
   )
 }
 

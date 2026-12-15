@@ -12,7 +12,7 @@ over anything else here.
 |---|---|
 | Understand the whole project | [`PROJECT.md`](PROJECT.md) |
 | Know what's actually built right now | [`FEATURES.md`](FEATURES.md) |
-| See what's next | [`../TODO.md`](../TODO.md) |
+| See what's next | [`TODO.md`](TODO.md) |
 | Report progress (advisor, examiner) | [`STATUS.md`](STATUS.md) — plain-language status, with the screenshot checklist |
 | Write the FYP2 report | [`REPORT_NOTES.md`](REPORT_NOTES.md) — chapter-by-chapter sources, the FYP1 framing, prior art, rejected alternatives, figures |
 | Find which files make up each feature (for explaining the code) | [`CODE_MAP.md`](CODE_MAP.md) — layers, the databases, and every feature from screen to store |
@@ -24,7 +24,10 @@ over anything else here.
 | Run it | [`../README.md`](../README.md) |
 | Know what every script does | [`SCRIPTS.md`](SCRIPTS.md) |
 | See every error page, or tweak a picture or its animation | [`ERROR_PAGES.md`](ERROR_PAGES.md) |
-| Know what this project borrowed, and from whom | [`../ACKNOWLEDGMENTS.md`](../ACKNOWLEDGMENTS.md) |
+| Know what this project borrowed, and from whom | [`ACKNOWLEDGMENTS.md`](ACKNOWLEDGMENTS.md) |
+| Install, update or fully remove the desktop app | [`DESKTOP.md`](DESKTOP.md) |
+| Read how the rig's MainUI_v3 works | [`MAINUI_DETAIL.md`](MAINUI_DETAIL.md) |
+| See the install problems found on a lab laptop | [`PROBLEMS.md`](PROBLEMS.md) |
 
 ## Precedence — read this before trusting any file
 

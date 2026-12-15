@@ -1,17 +1,21 @@
-# Desktop installers → a draft GitHub Release. The only workflow in this repo:
-# Daedalus is tested locally; this runs solely to ship the desktop app.
+# Desktop installers → a public GitHub Release that installed apps update from.
+# The only workflow in this repo: Daedalus is tested locally; this runs solely
+# to ship the desktop app.
 #
 #   Release:  bump version="x.y.z" in backend/app/main.py, commit, then
 #             git tag vx.y.z && git push origin vx.y.z
-#             → tests → Windows .exe + Linux .deb, each smoke-tested → draft release.
-#             Check the installer, then press Publish on the release page.
-#   Try it:   Actions → Release → Run workflow. Same builds, no release; the
-#             installers are downloadable from the run page.
+#             → tests → Windows .exe + Linux .deb, each smoke-tested
+#             → published on RELEASES_REPO. Installed apps see it within 6 hours.
+#   Try it:   Actions → Release desktop app → Run workflow. Same builds, nothing
+#             published; the installers are downloadable from the run page.
 #
+# The source stays private: only installers go to RELEASES_REPO, written with the
+# RELEASES_TOKEN secret (setup: docs/DESKTOP.md → Publishing releases).
 # Actions are official ones only, pinned to a full commit SHA (the comment is the
-# version). Only the release job can write, and only to releases.
+# version).
 
-name: Release
+name: Release desktop app
+run-name: "${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name) || format('Trial build of {0}', github.ref_name) }}"
 
 on:
   push:
@@ -24,12 +28,24 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
 
+# One place for the toolchain versions every job uses.
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+  PNPM_VERSION: "12"
+  RELEASES_REPO: No0bmazt3r/daedalus-releases   # also RELEASES in desktop/launcher.py
+
 jobs:
   test:
+    name: "1 · Tests (backend + frontend)"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash          # = bash -eo pipefail: a failing suite fails its step through `tee`
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -42,143 +58,210 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Set up Node ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
-      - run: npm install -g pnpm@12
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install pnpm ${{ env.PNPM_VERSION }}
+        run: npm install -g pnpm@${{ env.PNPM_VERSION }}
 
-      - name: Backend tests
+      - name: Install dependencies
+        run: |
+          pip install --quiet -r backend/requirements.txt
+          (cd frontend && pnpm install --frozen-lockfile)
+
+      # Each suite logs to a file so the summary step can count what ran.
+      - name: "Backend · unit tests (unittest)"
+        id: backend
         working-directory: backend
-        run: |
-          pip install --quiet -r requirements.txt
-          python -m unittest discover -s tests -t .
-
-      - name: Frontend lint and tests
+        run: python -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/backend.log"
+      - name: "Desktop launcher · unit tests"
+        id: desktop
+        if: "!cancelled()"
+        run: python -m unittest desktop/test_launcher.py 2>&1 | tee "$RUNNER_TEMP/desktop.log"
+      - name: "Frontend · lint (oxlint)"
+        id: lint
+        if: "!cancelled()"
         working-directory: frontend
+        run: pnpm lint 2>&1 | tee "$RUNNER_TEMP/lint.log"
+      - name: "Frontend · unit tests (node --test)"
+        id: frontend
+        if: "!cancelled()"
+        working-directory: frontend
+        run: pnpm test 2>&1 | tee "$RUNNER_TEMP/frontend.log"
+
+      - name: Test summary
+        if: "!cancelled()"
+        env:
+          BACKEND: ${{ steps.backend.outcome }}
+          DESKTOP: ${{ steps.desktop.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          FRONTEND: ${{ steps.frontend.outcome }}
         run: |
-          pnpm install --frozen-lockfile
-          pnpm lint
-          pnpm test
+          n() { [ -n "$1" ] && echo "$1" || echo 0; }
+          mark() { [ "$1" = success ] && echo "✅ passed" || echo "❌ $1"; }
+          b_ran="$(grep -oP '^Ran \K[0-9]+' "$RUNNER_TEMP/backend.log" | tail -1 || true)"
+          b_skip="$(grep -oP 'skipped=\K[0-9]+' "$RUNNER_TEMP/backend.log" | tail -1 || true)"
+          d_ran="$(grep -oP '^Ran \K[0-9]+' "$RUNNER_TEMP/desktop.log" | tail -1 || true)"
+          f_ran="$(grep -oP 'ℹ tests \K[0-9]+' "$RUNNER_TEMP/frontend.log" | tail -1 || true)"
+          f_fail="$(grep -oP 'ℹ fail \K[0-9]+' "$RUNNER_TEMP/frontend.log" | tail -1 || true)"
+          {
+            echo "### Tests"
+            echo "| Suite | What it checks | Count | Result |"
+            echo "|:--|:--|--:|:--|"
+            echo "| Backend | API, stores, RAG, tools, session guard (\`backend/tests\`) | $(n "$b_ran") tests, $(n "$b_skip") skipped | $(mark "$BACKEND") |"
+            echo "| Desktop launcher | theme colours, splash, version order (\`desktop/test_launcher.py\`) | $(n "$d_ran") tests | $(mark "$DESKTOP") |"
+            echo "| Frontend lint | oxlint over \`frontend/src\` | n/a | $(mark "$LINT") |"
+            echo "| Frontend | UI logic (\`frontend/tests\`) | $(n "$f_ran") tests, $(n "$f_fail") failed | $(mark "$FRONTEND") |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   linux:
+    name: "2 · Build + smoke test · Linux (.deb)"
     needs: test
     # Built on 24.04 so the .deb installs on Ubuntu 24.04 and newer.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Set up Node ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
-      - run: npm install -g pnpm@12
-      - name: Build packages for PyGObject and the window
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install pnpm ${{ env.PNPM_VERSION }}
+        run: npm install -g pnpm@${{ env.PNPM_VERSION }}
+      - name: System packages for PyGObject and the WebKitGTK window
         run: sudo apt-get update && sudo apt-get install -y libgirepository-2.0-dev libcairo2-dev pkg-config gir1.2-webkit2-4.1
 
-      - run: bash desktop/build.sh
+      - name: "Build: frontend → PyInstaller → .deb"
+        run: bash desktop/build.sh
 
-      - name: Smoke test, built folder
+      - name: "Smoke test · built folder"
         run: python desktop/smoke.py desktop/build/dist/daedalus/daedalus
-      - name: Smoke test, installed .deb
+      - name: "Smoke test · installed .deb"
         run: |
           sudo apt-get install -y ./dist/daedalus_*.deb
           python desktop/smoke.py /opt/daedalus/daedalus
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the .deb
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: dist/*.deb
           if-no-files-found: error
 
   windows:
+    name: "2 · Build + smoke test · Windows (.exe)"
     needs: test
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: py
         with:
-          python-version: "3.12"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Set up Node ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
-      - run: npm install -g pnpm@12
-      - name: Inno Setup
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install pnpm ${{ env.PNPM_VERSION }}
+        run: npm install -g pnpm@${{ env.PNPM_VERSION }}
+      - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 
-      - name: Build
+      - name: "Build: frontend → PyInstaller → Inno Setup installer"
         shell: powershell          # Windows PowerShell 5.1, what users run it with
         env:
           DAEDALUS_PYTHON: ${{ steps.py.outputs.python-path }}
         run: .\desktop\build.ps1
 
-      - name: Smoke test, built folder
+      - name: "Smoke test · built folder"
         run: python desktop/smoke.py "$env:LOCALAPPDATA\daedalus-build\dist\daedalus\daedalus.exe"
-      - name: Smoke test, installed with the installer
+      - name: "Smoke test · installed with the installer"
         run: |
           $setup = Get-ChildItem dist\Daedalus-Setup-*.exe | Select-Object -First 1
           # Silent, and without the Ollama download: CI only checks Daedalus itself.
           Start-Process $setup.FullName -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!ollama'
           python desktop/smoke.py "$env:LOCALAPPDATA\Programs\Daedalus\daedalus.exe"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: dist/*.exe
           if-no-files-found: error
 
   release:
+    name: "3 · Publish to the releases repo"
     needs: [linux, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write        # create the release
+      contents: read         # the release is written to RELEASES_REPO with RELEASES_TOKEN
       id-token: write        # sign the attestations
       attestations: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download both installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
 
-      - name: Checksums
+      - name: SHA-256 checksums
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       # Lets anyone check a download came from this repo's build:
       #   gh attestation verify Daedalus-Setup-x.y.z.exe --repo <owner>/<repo>
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - name: Build attestations
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
 
-      - name: Draft release
+      - name: Publish the release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::RELEASES_TOKEN is not set. See docs/DESKTOP.md → Publishing releases."
+            exit 1
+          fi
           cat > notes.md <<'EOF'
           ## Install
 
           **Windows 10/11:** download `Daedalus-Setup-*.exe` and run it. It installs for your user, with no admin needed, and can install Ollama for you.
           The installer isn't code-signed yet, so Windows shows *"Windows protected your PC"* the first time: click **More info → Run anyway**.
+          Already installed? Daedalus offers this update by itself: **Update now** in the app.
 
           **Ubuntu 24.04 or newer:** download the `.deb`, then `sudo apt install ./daedalus_*_amd64.deb`.
           Then install Ollama: `curl -fsSL https://ollama.com/install.sh | sh`
 
           Daedalus answers through [Ollama](https://ollama.com/download). Pick a model in **The Forge** on first launch.
-          Your data stays on your machine (`%LOCALAPPDATA%\Daedalus` or `~/.local/share/daedalus`) and survives an uninstall.
+          Your data stays on your machine (`%LOCALAPPDATA%\Daedalus` or `~/.local/share/daedalus`). Uninstalling asks whether to delete it.
 
-          **Check a download:** compare it with `SHA256SUMS.txt`, or run `gh attestation verify <file> --repo ${{ github.repository }}`.
+          **Check a download:** compare it with `SHA256SUMS.txt`, or run `gh attestation verify <file> --owner ${{ github.repository_owner }}`.
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --draft --title "Daedalus ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$RELEASES_REPO" --latest \
+            --title "Daedalus ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          {
+            echo "### Published ${GITHUB_REF_NAME}"
+            echo "https://github.com/$RELEASES_REPO/releases/tag/$GITHUB_REF_NAME"
+            echo "Installed apps offer it within 6 hours (at their next launch, or the next check)."
+            echo '```'; cat dist/SHA256SUMS.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

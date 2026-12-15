@@ -104,7 +104,7 @@ Anchors the FYP1 specs tied the design to — cite from the SLR:
 | [llmfit](https://github.com/AlexsJones/llmfit) | Rust CLI/TUI scoring hundreds of models across runtimes on memory fit, speed, quality and context | Primary inspiration. The Forge is a purpose-built version of the same idea, scoped to the shortlisted candidates and to RAG-sized prompts |
 | LLM Checker | Node.js CLI that runs models through Ollama to benchmark rather than estimate | Named in the interim report; a cross-check for The Forge's estimates (`TODO.md` M9) |
 | AirLLM | Layer-streaming to run very large models in limited VRAM | Feasibility reference only — production uses fully resident quantized models |
-| Odysseus (PewDiePie) | Self-hosted assistant whose theme, settings and preference designs were studied | Design reference, no code — see [`../ACKNOWLEDGMENTS.md`](../ACKNOWLEDGMENTS.md) |
+| Odysseus (PewDiePie) | Self-hosted assistant whose theme, settings and preference designs were studied | Design reference, no code — see [`ACKNOWLEDGMENTS.md`](ACKNOWLEDGMENTS.md) |
 
 The case for building rather than only using these: it is a demonstrable
 artefact of the project's own engineering, and it is scoped to the actual
