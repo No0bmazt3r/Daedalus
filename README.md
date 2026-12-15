@@ -186,7 +186,14 @@ documents, no graph nodes, no readings.
 | Windows | `.\daedalus.ps1 package` | `dist\Daedalus-Setup-<version>.exe`: per-user install, no admin, optional Ollama download |
 | Linux | `./daedalus.sh package` | `dist/daedalus_<version>_amd64.deb`: `sudo apt install ./dist/daedalus_*.deb` |
 
-Each OS builds its own installer (no cross-building, no macOS yet). The Windows
+**Releasing:** set `version="x.y.z"` in `backend/app/main.py`, commit, then
+`git tag vx.y.z && git push origin vx.y.z`. GitHub Actions
+(`.github/workflows/release.yml`) runs the tests, builds both installers,
+smoke-tests each one (built and installed), and opens a **draft** release with
+`SHA256SUMS.txt` and build attestations. Check the installer, then press
+Publish. To try the builds without releasing: Actions → Release → Run workflow.
+
+To build locally instead: each OS builds its own installer (no cross-building, no macOS yet). The Windows
 build needs Python 3.12 and Inno Setup 6 for Windows; the Linux build needs
 WebKitGTK (`build.sh` prints the `apt` line). Both are unsigned, so Windows
 shows SmartScreen once: **More info → Run anyway**.

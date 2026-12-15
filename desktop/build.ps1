@@ -19,13 +19,22 @@ $work = Join-Path $env:LOCALAPPDATA 'daedalus-build'
 $version = [regex]::Match((Get-Content "$repo\backend\app\main.py" -Raw), 'version="([0-9.]+)"').Groups[1].Value
 
 # -- tools ---------------------------------------------------------------------
-& py -3.12 -c "pass" 2>$null
-if ($LASTEXITCODE -ne 0) {
-  Fail 'Python 3.12 for Windows is needed to build.' 'winget install -e --id Python.Python.3.12 --scope user'
+# DAEDALUS_PYTHON: CI points it at actions/setup-python's interpreter; locally
+# the py launcher finds an installed 3.12.
+$python = $env:DAEDALUS_PYTHON
+if (-not $python) {
+  $python = (& py -3.12 -c "import sys; print(sys.executable)" 2>$null)
+  if ($LASTEXITCODE -ne 0 -or -not $python) {
+    Fail 'Python 3.12 for Windows is needed to build.' 'winget install -e --id Python.Python.3.12 --scope user'
+  }
 }
-$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
-  Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) { Fail 'Inno Setup 6 is needed to make the installer.' 'winget install -e --id JRSoftware.InnoSetup --scope user' }
+$iscc = foreach ($v in '6', '7') {
+  foreach ($root in @(($env:LOCALAPPDATA + '\Programs'), ${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+    "$root\Inno Setup $v\ISCC.exe"
+  }
+}
+$iscc = $iscc | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { Fail 'Inno Setup (6 or 7) is needed to make the installer.' 'winget install -e --id JRSoftware.InnoSetup --scope user' }
 
 # -- frontend ------------------------------------------------------------------
 Step 'frontend'
@@ -42,14 +51,18 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$repo\frontend\dist\index.html")) {
 
 # -- sources -> local work folder ----------------------------------------------
 Step "copy to $work"
-$null = robocopy "$repo\backend" "$work\backend" /MIR /NFL /NDL /NJH /NJS /XD .venv data tests __pycache__ /XF *.pyc
-$null = robocopy "$repo\desktop" "$work\desktop" /MIR /NFL /NDL /NJH /NJS /XD .venv build
-$null = robocopy "$repo\frontend\dist" "$work\frontend\dist" /MIR /NFL /NDL /NJH /NJS
-if ($LASTEXITCODE -ge 8) { Fail 'copying the sources failed.' }
+# Full paths in /XD: a bare "data" would also skip backend\app\data (the catalogues).
+function Mirror($from, $to, $skip) {
+  $null = robocopy $from $to /MIR /NFL /NDL /NJH /NJS /XD @skip /XF *.pyc
+  if ($LASTEXITCODE -ge 8) { Fail "copying $from failed." }   # robocopy: 0-7 are success
+}
+Mirror "$repo\backend" "$work\backend" @("$repo\backend\.venv", "$repo\backend\data", "$repo\backend\tests", '__pycache__')
+Mirror "$repo\desktop" "$work\desktop" @("$repo\desktop\.venv", "$repo\desktop\build")
+Mirror "$repo\frontend\dist" "$work\frontend\dist" @('__none__')
 
 # -- python + freeze -----------------------------------------------------------
 Step 'python'
-if (-not (Test-Path "$work\.venv\Scripts\python.exe")) { & py -3.12 -m venv "$work\.venv" }
+if (-not (Test-Path "$work\.venv\Scripts\python.exe")) { & $python -m venv "$work\.venv" }
 & "$work\.venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
 & "$work\.venv\Scripts\python.exe" -m pip install --quiet -r "$work\desktop\requirements.txt"
 if ($LASTEXITCODE -ne 0) { Fail 'installing the Python packages failed.' }

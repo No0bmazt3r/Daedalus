@@ -119,6 +119,8 @@ def headless() -> None:
     port = int(settings(root)["port"])
     token = secrets.token_urlsafe(32)
     prepare(root, token)
+    if sys.stdout is None:                     # the windowed Windows exe has no console
+        sys.stdout = sys.stderr = open(root / "logs" / "desktop.log", "a", buffering=1, encoding="utf-8")  # noqa: SIM115
     print(f"open http://127.0.0.1:{port}/?t={token}", flush=True)
     import uvicorn  # noqa: PLC0415
 

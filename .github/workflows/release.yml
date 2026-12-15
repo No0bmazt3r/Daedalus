@@ -1,0 +1,184 @@
+# Desktop installers → a draft GitHub Release. The only workflow in this repo:
+# Daedalus is tested locally; this runs solely to ship the desktop app.
+#
+#   Release:  bump version="x.y.z" in backend/app/main.py, commit, then
+#             git tag vx.y.z && git push origin vx.y.z
+#             → tests → Windows .exe + Linux .deb, each smoke-tested → draft release.
+#             Check the installer, then press Publish on the release page.
+#   Try it:   Actions → Release → Run workflow. Same builds, no release; the
+#             installers are downloadable from the run page.
+#
+# Actions are official ones only, pinned to a full commit SHA (the comment is the
+# version). Only the release job can write, and only to releases.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag matches the app version
+        if: github.ref_type == 'tag'
+        run: |
+          v="$(grep -oP 'version="\K[0-9.]+' backend/app/main.py | head -1)"
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag is $GITHUB_REF_NAME but backend/app/main.py says version=\"$v\". Bump one to match."
+            exit 1
+          fi
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: npm install -g pnpm@12
+
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          pip install --quiet -r requirements.txt
+          python -m unittest discover -s tests -t .
+
+      - name: Frontend lint and tests
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm test
+
+  linux:
+    needs: test
+    # Built on 24.04 so the .deb installs on Ubuntu 24.04 and newer.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: npm install -g pnpm@12
+      - name: Build packages for PyGObject and the window
+        run: sudo apt-get update && sudo apt-get install -y libgirepository-2.0-dev libcairo2-dev pkg-config gir1.2-webkit2-4.1
+
+      - run: bash desktop/build.sh
+
+      - name: Smoke test, built folder
+        run: python desktop/smoke.py desktop/build/dist/daedalus/daedalus
+      - name: Smoke test, installed .deb
+        run: |
+          sudo apt-get install -y ./dist/daedalus_*.deb
+          python desktop/smoke.py /opt/daedalus/daedalus
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/*.deb
+          if-no-files-found: error
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: npm install -g pnpm@12
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build
+        shell: powershell          # Windows PowerShell 5.1, what users run it with
+        env:
+          DAEDALUS_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: .\desktop\build.ps1
+
+      - name: Smoke test, built folder
+        run: python desktop/smoke.py "$env:LOCALAPPDATA\daedalus-build\dist\daedalus\daedalus.exe"
+      - name: Smoke test, installed with the installer
+        run: |
+          $setup = Get-ChildItem dist\Daedalus-Setup-*.exe | Select-Object -First 1
+          # Silent, and without the Ollama download: CI only checks Daedalus itself.
+          Start-Process $setup.FullName -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!ollama'
+          python desktop/smoke.py "$env:LOCALAPPDATA\Programs\Daedalus\daedalus.exe"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  release:
+    needs: [linux, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # create the release
+      id-token: write        # sign the attestations
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      # Lets anyone check a download came from this repo's build:
+      #   gh attestation verify Daedalus-Setup-x.y.z.exe --repo <owner>/<repo>
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## Install
+
+          **Windows 10/11:** download `Daedalus-Setup-*.exe` and run it. It installs for your user, with no admin needed, and can install Ollama for you.
+          The installer isn't code-signed yet, so Windows shows *"Windows protected your PC"* the first time: click **More info → Run anyway**.
+
+          **Ubuntu 24.04 or newer:** download the `.deb`, then `sudo apt install ./daedalus_*_amd64.deb`.
+          Then install Ollama: `curl -fsSL https://ollama.com/install.sh | sh`
+
+          Daedalus answers through [Ollama](https://ollama.com/download). Pick a model in **The Forge** on first launch.
+          Your data stays on your machine (`%LOCALAPPDATA%\Daedalus` or `~/.local/share/daedalus`) and survives an uninstall.
+
+          **Check a download:** compare it with `SHA256SUMS.txt`, or run `gh attestation verify <file> --repo ${{ github.repository }}`.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --draft --title "Daedalus ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
