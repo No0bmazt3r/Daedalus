@@ -8,6 +8,7 @@
 #   ./daedalus.sh stop       stop the optional SearXNG container
 #   ./daedalus.sh status     the health of all five stores
 #   ./daedalus.sh migrate    apply pending schema migrations (see: migrate --help)
+#   ./daedalus.sh package    the desktop app: a .deb in dist/ (desktop/build.sh)
 #
 # Flags:
 #   --with-search            also start SearXNG (corpus sourcing only — needs Docker)
@@ -291,6 +292,7 @@ case "$CMD" in
   stop|down)    cmd_stop ;;
   status)       cmd_status ;;
   migrate)      cmd_migrate ;;
+  package)      exec bash desktop/build.sh ;;
   -h|--help|help) usage ;;
   *) err "unknown command '$CMD'"; say ""; usage; exit 1 ;;
 esac

@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import os
 import re
-import resource
 import shutil
 import subprocess
 import sys
@@ -129,6 +128,8 @@ _FILE_LIMIT: Final = 64 << 20
 
 def _limits(timeout: int) -> Callable[[], None]:
     def apply() -> None:
+        import resource  # noqa: PLC0415 — POSIX only; Windows never gets here (`_sandbox` refuses)
+
         resource.setrlimit(resource.RLIMIT_CPU, (timeout + 1, timeout + 1))
         resource.setrlimit(resource.RLIMIT_AS, (_MEM_LIMIT, _MEM_LIMIT))
         resource.setrlimit(resource.RLIMIT_FSIZE, (_FILE_LIMIT, _FILE_LIMIT))
@@ -141,6 +142,11 @@ def _in_container() -> bool:
 
 def _sandbox() -> list[str]:
     """The argv prefix that confines a child, or a ToolError saying why it cannot run."""
+    # No bubblewrap, no rlimits and no fork-time hook on Windows: no sandbox to
+    # run under, and the env override below would only turn the limits off too.
+    if sys.platform == "win32":
+        raise ToolError("refused: code execution needs a Linux sandbox (bubblewrap), "
+                        "which Windows does not have. Run Daedalus on Linux or WSL for it.")
     bwrap = shutil.which("bwrap")
     if bwrap:
         workspace = str(_workspace().resolve())
@@ -275,6 +281,11 @@ def python(code: str, timeout: int) -> dict[str, Any]:
     model's head, where it cannot.
     """
     _check_denied(code)
+    # Frozen by PyInstaller (the desktop app), sys.executable is Daedalus itself:
+    # there is no Python interpreter to hand the script to.
+    if getattr(sys, "frozen", False):
+        raise ToolError("refused: the desktop app has no Python interpreter for scripts. "
+                        "Use `bash`, or run Daedalus from source for the python tool.")
     script = _workspace() / "_agent_script.py"
     script.write_text(code, encoding="utf-8")
     result = _run([sys.executable, "-I", str(script)], timeout=timeout)

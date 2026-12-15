@@ -72,6 +72,10 @@ interface SettingsContextType {
   deployedModel: ActiveChatModel | null;
   /** The list loaded and there is no local model. False while loading or on error. */
   noModel: boolean;
+  /** Ollama answered the last model listing. False: not installed, or not running. */
+  ollamaUp: boolean;
+  /** Re-read the model list, e.g. after starting Ollama. */
+  refreshModels: () => void;
   noModelPromptOpen: boolean;
   /** Reopen the "add a model first" prompt — e.g. on a send with nothing to answer it. */
   showNoModelPrompt: () => void;
@@ -94,6 +98,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [referenceModels, setReferenceModels] = useState<SystemModel[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
+  const [ollamaUp, setOllamaUp] = useState(true);
   const [deployedModel, setDeployedModel] = useState<ActiveChatModel | null>(null);
   // Dismissed rather than open: the prompt shows whenever `noModel` is true
   // and this is false, so it appears on its own once the list says so.
@@ -134,16 +139,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        const local = listed.value.filter((m) => m.type === 'local');
+        const all = listed.value.models;
+        setOllamaUp(listed.value.ollama);
+        const local = all.filter((m) => m.type === 'local');
         setModels(local);
-        setReferenceModels(listed.value.filter((m) => m.type === 'cloud'));
+        setReferenceModels(all.filter((m) => m.type === 'cloud'));
         setModelsError(null);
         setModelsLoading(false);
 
         setSelectedModel((prev) => {
           // A cloud pick is honoured on reselect, but never becomes the
           // default: the default has to be the thing that ships.
-          if (prev && listed.value.some((m) => m.name === prev)) return prev;
+          if (prev && all.some((m) => m.name === prev)) return prev;
           // The committed model first, so the composer agrees with the Forge.
           if (deployed?.tag && local.some((m) => m.name === deployed.tag)) {
             return deployed.tag;
@@ -179,6 +186,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       modelsError,
       deployedModel,
       noModel,
+      ollamaUp,
+      refreshModels,
       noModelPromptOpen: noModel && !noModelDismissed,
       showNoModelPrompt,
       dismissNoModelPrompt,

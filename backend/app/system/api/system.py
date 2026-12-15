@@ -269,6 +269,7 @@ def list_models() -> dict[str, Any]:
     disagreement Rule 1 is enforced against.
     """
     models: list[dict[str, Any]] = []
+    ollama_up = True
     # Settings → Cloud Models off: neither kind of cloud model is offered.
     cloud_on = model_config.cloud_allowed()
 
@@ -312,8 +313,9 @@ def list_models() -> dict[str, Any]:
             })
     except Exception:
         # A dead Ollama is a normal state, not an error: the dashboard works
-        # without it. The picker says "no local models" on an empty list.
-        pass
+        # without it. `ollama: false` lets a fresh install say "get Ollama"
+        # instead of "no model yet", which would send the user to a dead Forge.
+        ollama_up = False
 
     try:
         for ep in model_endpoints.list_endpoints() if cloud_on else []:
@@ -329,4 +331,4 @@ def list_models() -> dict[str, Any]:
     except Exception:
         pass
 
-    return {"models": models}
+    return {"models": models, "ollama": ollama_up}

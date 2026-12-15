@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Check, Hammer } from 'lucide-react'
+import { ArrowRight, Check, Copy, Hammer, RefreshCw } from 'lucide-react'
 import { LabyrinthIcon } from './LabyrinthIcon'
 import { useSettings } from '../contexts/SettingsContext'
 import { useUiPrefs } from '../contexts/UiPrefsContext'
@@ -26,11 +26,16 @@ const ROLES: { value: string; hint: string }[] = [
   { value: 'supervisor', hint: 'Oversees the work' },
 ]
 
+// Linux has no Ollama installer to click, so it gets the official one-liner.
+const OLLAMA_LINUX = 'curl -fsSL https://ollama.com/install.sh | sh'
+const IS_LINUX = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+
 const FOCUS_RING = 'outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--primary)_60%,transparent)]'
 
 export function Onboarding() {
   const { setProfile } = useUiPrefs()
-  const { noModel, modelsLoading, deployedModel, selectedModel } = useSettings()
+  const { noModel, ollamaUp, refreshModels, modelsLoading, deployedModel, selectedModel } = useSettings()
+  const [copied, setCopied] = useState(false)
   const [name, setName] = useState('')
   const [role, setRole] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -116,6 +121,40 @@ export function Onboarding() {
       <div className="mt-5 flex items-center gap-2 rounded-lg border theme-border px-3 py-2 text-[12px]">
         {modelsLoading ? (
           <span className="theme-text-muted">Checking for models on this machine…</span>
+        ) : noModel && !ollamaUp ? (
+          <div className="flex w-full flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <span className="status-warn">Ollama isn't installed or running. Daedalus needs it to answer.</span>
+              <button
+                type="button"
+                onClick={refreshModels}
+                className={`ml-auto flex shrink-0 items-center gap-1.5 rounded-md border theme-border px-2 py-1 theme-text hover:bg-[color-mix(in_srgb,var(--text-main)_6%,transparent)] ${FOCUS_RING}`}
+              >
+                <RefreshCw size={12} aria-hidden /> Check again
+              </button>
+            </div>
+            {IS_LINUX ? (
+              <div className="flex items-center gap-2">
+                <code className="flex-1 select-all rounded border theme-border px-2 py-1 theme-text">{OLLAMA_LINUX}</code>
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard?.writeText(OLLAMA_LINUX).then(() => setCopied(true))}
+                  className={`flex items-center gap-1.5 rounded-md border theme-border px-2 py-1 theme-text hover:bg-[color-mix(in_srgb,var(--text-main)_6%,transparent)] ${FOCUS_RING}`}
+                >
+                  <Copy size={12} aria-hidden /> {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            ) : (
+              <a
+                href="https://ollama.com/download"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`self-start rounded-md border theme-border px-2 py-1 theme-text underline-offset-2 hover:underline ${FOCUS_RING}`}
+              >
+                Get Ollama from ollama.com
+              </a>
+            )}
+          </div>
         ) : noModel ? (
           <>
             <span className="status-warn">No model yet. Daedalus needs one to answer.</span>

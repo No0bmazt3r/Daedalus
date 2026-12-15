@@ -325,7 +325,7 @@ export interface SystemModel {
   details?: Record<string, unknown>;
 }
 
-export async function listModels(): Promise<SystemModel[]> {
-  const data = await request<{ models: SystemModel[] }>('/api/system/models');
-  return data.models;
+/** `ollama` is false when Ollama did not answer (not installed or not running). */
+export async function listModels(): Promise<{ models: SystemModel[]; ollama: boolean }> {
+  return request<{ models: SystemModel[]; ollama: boolean }>('/api/system/models');
 }

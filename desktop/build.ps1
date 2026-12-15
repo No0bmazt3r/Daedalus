@@ -1,0 +1,67 @@
+# Windows desktop build: frontend bundle -> PyInstaller folder -> Inno Setup installer in dist\.
+#   .\daedalus.ps1 package        (calls this)
+# Native Windows Python, not WSL: the app it makes runs without WSL.
+# Works from a Windows clone or from a WSL clone opened as \\wsl.localhost\...
+# (ASCII only: Windows PowerShell 5.1 misreads UTF-8 without a BOM.)
+
+$ErrorActionPreference = 'Stop'
+function Fail($msg, $fix) {
+  Write-Host "  [x] $msg" -ForegroundColor Red
+  if ($fix) { Write-Host "        $fix" -ForegroundColor Cyan }
+  exit 1
+}
+function Step($msg) { Write-Host "-- $msg" -ForegroundColor Green }
+
+$repo = Split-Path $PSScriptRoot -Parent
+# PyInstaller and pip are slow and flaky on \\wsl$ paths, and the Linux venv
+# lives in desktop\.venv: build in a local folder of its own instead.
+$work = Join-Path $env:LOCALAPPDATA 'daedalus-build'
+$version = [regex]::Match((Get-Content "$repo\backend\app\main.py" -Raw), 'version="([0-9.]+)"').Groups[1].Value
+
+# -- tools ---------------------------------------------------------------------
+& py -3.12 -c "pass" 2>$null
+if ($LASTEXITCODE -ne 0) {
+  Fail 'Python 3.12 for Windows is needed to build.' 'winget install -e --id Python.Python.3.12 --scope user'
+}
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
+  Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { Fail 'Inno Setup 6 is needed to make the installer.' 'winget install -e --id JRSoftware.InnoSetup --scope user' }
+
+# -- frontend ------------------------------------------------------------------
+Step 'frontend'
+if ($repo -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\?(.*)$') {
+  # A WSL clone: build where its node_modules already are. -i loads nvm from .bashrc.
+  $distro = $Matches[2]; $linuxDir = '/' + ($Matches[3] -replace '\\', '/')
+  & wsl.exe -d $distro --cd $linuxDir -- bash -ic 'cd frontend && pnpm install --frozen-lockfile >/dev/null && pnpm build >/dev/null'
+} elseif (Get-Command pnpm -ErrorAction SilentlyContinue) {
+  Push-Location "$repo\frontend"; try { pnpm install --frozen-lockfile; pnpm build } finally { Pop-Location }
+} else {
+  Fail 'pnpm is needed to build the frontend.' 'npm install -g pnpm   (or build from a WSL clone)'
+}
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$repo\frontend\dist\index.html")) { Fail 'the frontend build failed.' }
+
+# -- sources -> local work folder ----------------------------------------------
+Step "copy to $work"
+$null = robocopy "$repo\backend" "$work\backend" /MIR /NFL /NDL /NJH /NJS /XD .venv data tests __pycache__ /XF *.pyc
+$null = robocopy "$repo\desktop" "$work\desktop" /MIR /NFL /NDL /NJH /NJS /XD .venv build
+$null = robocopy "$repo\frontend\dist" "$work\frontend\dist" /MIR /NFL /NDL /NJH /NJS
+if ($LASTEXITCODE -ge 8) { Fail 'copying the sources failed.' }
+
+# -- python + freeze -----------------------------------------------------------
+Step 'python'
+if (-not (Test-Path "$work\.venv\Scripts\python.exe")) { & py -3.12 -m venv "$work\.venv" }
+& "$work\.venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
+& "$work\.venv\Scripts\python.exe" -m pip install --quiet -r "$work\desktop\requirements.txt"
+if ($LASTEXITCODE -ne 0) { Fail 'installing the Python packages failed.' }
+
+Step 'freeze'
+& "$work\.venv\Scripts\pyinstaller.exe" "$work\desktop\daedalus.spec" --noconfirm --log-level WARN `
+  --distpath "$work\dist" --workpath "$work\work"
+if ($LASTEXITCODE -ne 0) { Fail 'PyInstaller failed.' }
+
+# -- installer -----------------------------------------------------------------
+Step 'installer'
+New-Item -ItemType Directory -Force "$repo\dist" | Out-Null
+& $iscc /Q "/DAppVersion=$version" "/DSourceDir=$work\dist\daedalus" "/O$repo\dist" "$work\desktop\daedalus.iss"
+if ($LASTEXITCODE -ne 0) { Fail 'Inno Setup failed.' }
+Write-Host "  [ok] dist\Daedalus-Setup-$version.exe" -ForegroundColor Green
