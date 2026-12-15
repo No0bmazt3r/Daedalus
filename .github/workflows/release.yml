@@ -5,12 +5,11 @@
 #   Release:  bump version="x.y.z" in backend/app/main.py, commit, then
 #             git tag vx.y.z && git push origin vx.y.z
 #             → tests → Windows .exe + Linux .deb, each smoke-tested
-#             → published on RELEASES_REPO. Installed apps see it within 6 hours.
+#             → published as this repo's latest release. Installed apps see it
+#             within 6 hours.
 #   Try it:   Actions → Release desktop app → Run workflow. Same builds, nothing
 #             published; the installers are downloadable from the run page.
 #
-# The source stays private: only installers go to RELEASES_REPO, written with the
-# RELEASES_TOKEN secret (setup: docs/DESKTOP.md → Publishing releases).
 # Actions are official ones only, pinned to a full commit SHA (the comment is the
 # version).
 
@@ -33,7 +32,6 @@ env:
   PYTHON_VERSION: "3.12"
   NODE_VERSION: "22"
   PNPM_VERSION: "12"
-  RELEASES_REPO: No0bmazt3r/daedalus-releases   # also RELEASES in desktop/launcher.py
 
 jobs:
   test:
@@ -207,13 +205,13 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: "3 · Publish to the releases repo"
+    name: "3 · Publish the GitHub release"
     needs: [linux, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read         # the release is written to RELEASES_REPO with RELEASES_TOKEN
+      contents: write        # create the release (installed apps update from it)
       id-token: write        # sign the attestations
       attestations: write
     steps:
@@ -236,12 +234,8 @@ jobs:
 
       - name: Publish the release
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::RELEASES_TOKEN is not set. See docs/DESKTOP.md → Publishing releases."
-            exit 1
-          fi
           cat > notes.md <<'EOF'
           ## Install
 
@@ -255,13 +249,13 @@ jobs:
           Daedalus answers through [Ollama](https://ollama.com/download). Pick a model in **The Forge** on first launch.
           Your data stays on your machine (`%LOCALAPPDATA%\Daedalus` or `~/.local/share/daedalus`). Uninstalling asks whether to delete it.
 
-          **Check a download:** compare it with `SHA256SUMS.txt`, or run `gh attestation verify <file> --owner ${{ github.repository_owner }}`.
+          **Check a download:** compare it with `SHA256SUMS.txt`, or run `gh attestation verify <file> --repo ${{ github.repository }}`.
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$RELEASES_REPO" --latest \
-            --title "Daedalus ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --latest \
+            --title "Daedalus ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
           {
             echo "### Published ${GITHUB_REF_NAME}"
-            echo "https://github.com/$RELEASES_REPO/releases/tag/$GITHUB_REF_NAME"
+            echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
             echo "Installed apps offer it within 6 hours (at their next launch, or the next check)."
             echo '```'; cat dist/SHA256SUMS.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

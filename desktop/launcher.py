@@ -182,9 +182,9 @@ def paint_titlebar(bg: str, text: str, border: str) -> None:
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ref), 4)
 
 
-# ── updates: GitHub Releases of the public releases-only repo ────────────────
+# ── updates: this public repo's GitHub Releases ─────────────────────────────
 
-RELEASES = "No0bmazt3r/daedalus-releases"   # installers only; the source stays private
+RELEASES = "No0bmazt3r/Daedalus"   # the public repo the release workflow publishes to
 
 
 def version_tuple(v: str) -> tuple[int, ...]:

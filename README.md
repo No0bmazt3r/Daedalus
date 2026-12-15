@@ -190,8 +190,8 @@ documents, no graph nodes, no readings.
 `git tag vx.y.z && git push origin vx.y.z`. GitHub Actions
 (`.github/workflows/release.yml`) runs the tests, builds both installers,
 smoke-tests each one (built and installed), and makes a release with
-`SHA256SUMS.txt` and build attestations, published on the public
-`daedalus-releases` repo, where installed apps pick it up. To try the builds
+`SHA256SUMS.txt` and build attestations, published as the repo's latest
+release, where installed apps pick it up. To try the builds
 without releasing: Actions → Release desktop app → Run workflow.
 
 To build locally instead: each OS builds its own installer (no cross-building, no macOS yet). The Windows
@@ -201,7 +201,7 @@ shows SmartScreen once: **More info → Run anyway**.
 
 - **Data:** `%LOCALAPPDATA%\Daedalus` or `~/.local/share/daedalus`. Uninstalling keeps it.
 - **Port:** `127.0.0.1:8765` (not 8000, so it can run beside `dev`); change `port` in `desktop.json` there. MainUI tries 8000 and 8765 by itself; pair it with a rig token as usual.
-- **Updates:** a tag push publishes to the public `daedalus-releases` repo; installed apps offer it within 6 hours. Setup and full removal (Ollama included): [`docs/DESKTOP.md`](docs/DESKTOP.md).
+- **Updates:** a tag push publishes a release here; installed apps offer it within 6 hours. Setup and full removal (Ollama included): [`docs/DESKTOP.md`](docs/DESKTOP.md).
 - **Security:** a random token per launch locks the API to the app's window (`backend/app/system/session_guard.py`); the rig link keeps its own tokens.
 - **Not in the desktop app on Windows:** the agent's `bash`/`python` tools (no sandbox there). On Linux `bash` works with bubblewrap; `python` needs a source install.
 - **Debugging:** `daedalus --headless` runs the server alone and prints the URL; the window's log is `logs/desktop.log` in the data folder.

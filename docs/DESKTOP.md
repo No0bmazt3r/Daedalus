@@ -25,7 +25,7 @@ Rig connection shows the address for the install you have open.
 
 ## Updating
 
-Installed apps check `github.com/No0bmazt3r/daedalus-releases` at launch and
+Installed apps check this repo's releases (`github.com/No0bmazt3r/Daedalus`) at launch and
 every 6 hours. When a newer version is out, a card in the top-right corner offers it:
 
 - **Windows:** **Update now** downloads the installer and checks it against
@@ -43,19 +43,11 @@ installed app can't change a run that's in progress.
 ## Publishing releases
 
 Pushing a tag is the rollout: `.github/workflows/release.yml` tests everything,
-builds and smoke-tests both installers, then publishes them on the public
-releases repo. The source stays private, and only the installers and checksums
-are public. One-time setup:
+builds and smoke-tests both installers, then publishes them as this repo's latest
+release, which is where installed apps look. No setup: the workflow's own token
+writes the release.
 
-1. On GitHub, create the **public** repo `No0bmazt3r/daedalus-releases` with a
-   README. It needs one commit, because a release needs a branch to tag.
-2. Settings → Developer settings → Fine-grained tokens → **Generate new token**.
-   Repository access: only `daedalus-releases`. Permissions: **Contents: Read and write**.
-   Give it an expiry you will remember (it is the only thing to renew).
-3. In this repo: Settings → Secrets and variables → Actions → **New repository
-   secret**. Name it `RELEASES_TOKEN` and paste the token.
-
-Then, for each release, bump `version="x.y.z"` in `backend/app/main.py`, commit,
+For each release, bump `version="x.y.z"` in `backend/app/main.py`, commit, then
 `git tag vx.y.z && git push origin vx.y.z`. The run page's summary lists every
 test suite with its count, both smoke tests and the release link.
 
