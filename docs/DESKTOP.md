@@ -59,8 +59,10 @@ builds and smoke-tests both installers, then publishes them as this repo's lates
 release, which is where installed apps look. No setup: the workflow's own token
 writes the release.
 
-For each release, bump `version="x.y.z"` in `backend/app/main.py`, commit, then
-`git tag vx.y.z && git push origin vx.y.z`. The run page's summary lists every
+Versions come from the commit messages (`fix:` → patch, `feat:` → minor, `feat!:` →
+breaking; other types never release). release-please keeps a release PR open on `main`;
+merging it bumps `backend/app/main.py`, updates `CHANGELOG.md`, tags `vx.y.z` and starts the
+builds in the same run. Force a number with a `Release-As: x.y.z` commit line. The run page's summary lists every
 test suite with its count, both smoke tests and the release link.
 
 The installers aren't code-signed, so Windows SmartScreen warns on the first run

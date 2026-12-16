@@ -2,23 +2,34 @@
 # The only workflow in this repo: Daedalus is tested locally; this runs solely
 # to ship the desktop app.
 #
-#   Release:  bump version="x.y.z" in backend/app/main.py, commit, then
-#             git tag vx.y.z && git push origin vx.y.z
-#             → tests → Windows .exe + Linux .deb, each smoke-tested
-#             → published as this repo's latest release. Installed apps see it
-#             within 6 hours.
+#   Versions: release-please reads Conventional Commits pushed to main and keeps
+#             one "chore(main): release x.y.z" PR open. fix: → patch, feat: →
+#             minor, feat!: / BREAKING CHANGE → minor while on 0.x. docs:, chore:,
+#             refactor:, test:, ci: never release. Force a number with a
+#             "Release-As: x.y.z" line in a commit message.
+#   Release:  merge that PR. It bumps backend/app/main.py and CHANGELOG.md, tags
+#             vx.y.z and creates the release; the same run then tests, builds
+#             Windows .exe + Linux .deb, smoke-tests both and attaches them.
+#             Installed apps see it within 6 hours.
 #   Try it:   Actions → Release desktop app → Run workflow. Same builds, nothing
 #             published; the installers are downloadable from the run page.
+#   Failed?   The empty release is harmless (apps skip a release with no
+#             installers). Push a fix: commit and merge the next release PR.
+#
+# One workflow on purpose: a tag created with GITHUB_TOKEN cannot start another
+# workflow, so the builds run in the run that made the release. No PAT needed.
+# Repo setting required: Settings → Actions → General → "Allow GitHub Actions
+# to create and approve pull requests".
 #
 # Actions are official ones only, pinned to a full commit SHA (the comment is the
 # version).
 
 name: Release desktop app
-run-name: "${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name) || format('Trial build of {0}', github.ref_name) }}"
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Trial build of {0}', github.ref_name) || github.event.head_commit.message }}"
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -34,8 +45,30 @@ env:
   PNPM_VERSION: "12"
 
 jobs:
+  versions:
+    name: "0 · Release PR (release-please)"
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write        # tag + create the release when the release PR is merged
+      pull-requests: write   # open and update the release PR
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - name: Update the release PR, or release it if it was just merged
+        id: rp
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
   test:
     name: "1 · Tests (backend + frontend)"
+    needs: versions
+    # A trial build, or the push that merged a release PR. Every other push stops at job 0.
+    if: "!cancelled() && (github.event_name == 'workflow_dispatch' || needs.versions.outputs.release_created == 'true')"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -48,11 +81,13 @@ jobs:
           persist-credentials: false
 
       - name: Tag matches the app version
-        if: github.ref_type == 'tag'
+        if: needs.versions.outputs.release_created == 'true'
+        env:
+          TAG: ${{ needs.versions.outputs.tag_name }}
         run: |
           v="$(grep -oP 'version="\K[0-9.]+' backend/app/main.py | head -1)"
-          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag is $GITHUB_REF_NAME but backend/app/main.py says version=\"$v\". Bump one to match."
+          if [ "v$v" != "$TAG" ]; then
+            echo "::error::release is $TAG but backend/app/main.py says version=\"$v\". Check the x-release-please-version marker."
             exit 1
           fi
 
@@ -119,7 +154,8 @@ jobs:
 
   linux:
     name: "2 · Build + smoke test · Linux (.deb)"
-    needs: test
+    needs: [versions, test]
+    if: "!cancelled() && needs.test.result == 'success'"
     # Built on 24.04 so the .deb installs on Ubuntu 24.04 and newer.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -155,14 +191,15 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # e.g. Daedalus-v0.1.0-linux-deb.zip (a trial build says the branch: -main-)
-          name: Daedalus-${{ github.ref_name }}-linux-deb
+          name: Daedalus-${{ needs.versions.outputs.tag_name || github.ref_name }}-linux-deb
           path: dist/*.deb
           if-no-files-found: error
           compression-level: 0   # the installer is already compressed; zipping again only costs time
 
   windows:
     name: "2 · Build + smoke test · Windows (.exe)"
-    needs: test
+    needs: [versions, test]
+    if: "!cancelled() && needs.test.result == 'success'"
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -203,15 +240,15 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # e.g. Daedalus-v0.1.0-windows-installer.zip (a trial build says the branch: -main-)
-          name: Daedalus-${{ github.ref_name }}-windows-installer
+          name: Daedalus-${{ needs.versions.outputs.tag_name || github.ref_name }}-windows-installer
           path: dist/*.exe
           if-no-files-found: error
           compression-level: 0   # the installer is already compressed; zipping again only costs time
 
   release:
-    name: "3 · Publish the GitHub release"
-    needs: [linux, windows]
-    if: github.ref_type == 'tag'
+    name: "3 · Attach the installers to the release"
+    needs: [versions, linux, windows]
+    if: "!cancelled() && needs.versions.outputs.release_created == 'true' && needs.linux.result == 'success' && needs.windows.result == 'success'"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -239,6 +276,7 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.versions.outputs.tag_name }}
         run: |
           cat > notes.md <<'EOF'
           ## Install
@@ -255,11 +293,15 @@ jobs:
 
           **Check a download:** compare it with `SHA256SUMS.txt`, or run `gh attestation verify <file> --repo ${{ github.repository }}`.
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --latest \
-            --title "Daedalus ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
+          # release-please already made the release with the changelog as its notes:
+          # attach the files, then put the changelog under the install guide.
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          { cat notes.md; echo; echo "## What's changed"; echo;
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body; } > full.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Daedalus ${TAG#v}" --notes-file full.md --latest
           {
-            echo "### Published ${GITHUB_REF_NAME}"
-            echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
+            echo "### Published ${TAG}"
+            echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
             echo "Installed apps offer it within 6 hours (at their next launch, or the next check)."
             echo '```'; cat dist/SHA256SUMS.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

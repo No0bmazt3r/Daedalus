@@ -186,13 +186,15 @@ documents, no graph nodes, no readings.
 | Windows | `.\daedalus.ps1 package` | `dist\Daedalus-Setup-<version>.exe`: per-user install, no admin, optional Ollama download |
 | Linux | `./daedalus.sh package` | `dist/daedalus_<version>_amd64.deb`: `sudo apt install ./dist/daedalus_*.deb` |
 
-**Releasing:** set `version="x.y.z"` in `backend/app/main.py`, commit, then
-`git tag vx.y.z && git push origin vx.y.z`. GitHub Actions
-(`.github/workflows/release.yml`) runs the tests, builds both installers,
-smoke-tests each one (built and installed), and makes a release with
-`SHA256SUMS.txt` and build attestations, published as the repo's latest
-release, where installed apps pick it up. To try the builds
-without releasing: Actions → Release desktop app → Run workflow.
+**Releasing:** versions are automatic. Write commits as `fix: ...` (0.1.0 → 0.1.1),
+`feat: ...` (→ 0.2.0) or `feat!: ...` (breaking); `docs:`, `chore:` and the rest never
+release. On every push to `main`, release-please (`.github/workflows/release.yml`) keeps a
+"chore(main): release x.y.z" PR open with the next version and `CHANGELOG.md`. **Merge that
+PR to ship:** the same run tags `vx.y.z`, runs the tests, builds both installers, smoke-tests
+each one (built and installed) and attaches them with `SHA256SUMS.txt` and build
+attestations to the repo's latest release, where installed apps pick it up. To force a
+number, add a `Release-As: x.y.z` line to a commit message. To try the builds without
+releasing: Actions → Release desktop app → Run workflow.
 
 To build locally instead: each OS builds its own installer (no cross-building, no macOS yet). The Windows
 build needs Python 3.12 and Inno Setup 6 for Windows; the Linux build needs
