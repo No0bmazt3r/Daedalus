@@ -116,7 +116,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Daedalus Backend",
-    version="0.1.0",  # x-release-please-version (bumped by the release PR; do not edit by hand)
+    version="1.0.0",  # x-release-please-version (bumped by the release PR; do not edit by hand)
     description="Local orchestration + preference API for the Daedalus UI.",
     lifespan=lifespan,
 )
