@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/No0bmazt3r/Daedalus/compare/v1.0.0...v1.1.0) (2026-12-16)
+
+
+### Features
+
+* add Ollama server detection and improve window sizing logic ([6179d90](https://github.com/No0bmazt3r/Daedalus/commit/6179d902768d76be470a08d9c2b7f1a28cd342b8))
+
 ## 1.0.0 (2026-12-16)
 
 
