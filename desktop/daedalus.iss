@@ -51,16 +51,47 @@ Filename: "{app}\daedalus.exe"; Flags: nowait; Check: Relaunch
 var
   DownloadPage: TDownloadWizardPage;
   DeleteData, RemoveOllama: Boolean;
+  OllamaChecked, OllamaFound: Boolean;   // OllamaInstalled's cached answer
 
 function Relaunch: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
 
-function OllamaInstalled: Boolean;
+// An Ollama server already answering where Daedalus looks for it. Catches Ollama
+// running in WSL, Docker or anywhere else with no ollama.exe on this side.
+function OllamaServerRunning: Boolean;
+var
+  Http: Variant;
+begin
+  Result := False;
+  try
+    Http := CreateOleObject('WinHttp.WinHttpRequest.5.1');
+    Http.SetTimeouts(1000, 1000, 1000, 1000);
+    Http.Open('GET', 'http://127.0.0.1:11434/api/version', False);
+    Http.Send('');
+    Result := Http.Status = 200;
+  except
+    // nothing listening: not installed as far as this check can tell
+  end;
+end;
+
+// A Windows copy of Ollama: its installer's default places, or anywhere on PATH.
+function OllamaOnWindows: Boolean;
 begin
   Result := FileExists(ExpandConstant('{localappdata}\Programs\Ollama\ollama.exe'))
-    or FileExists(ExpandConstant('{commonpf64}\Ollama\ollama.exe'));
+    or FileExists(ExpandConstant('{commonpf64}\Ollama\ollama.exe'))
+    or (FileSearch('ollama.exe', GetEnv('PATH')) <> '');
+end;
+
+// Called several times by the wizard, so the answer is worked out once.
+function OllamaInstalled: Boolean;
+begin
+  if not OllamaChecked then begin
+    OllamaFound := OllamaOnWindows or OllamaServerRunning;
+    OllamaChecked := True;
+  end;
+  Result := OllamaFound;
 end;
 
 procedure InitializeWizard;
@@ -103,7 +134,7 @@ begin
     ExpandConstant('{localappdata}\Daedalus') + #13#10 + #13#10 +
     'This cannot be undone. Choose No to keep it for a later install.',
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
-  if OllamaInstalled then
+  if OllamaOnWindows then
     RemoveOllama := MsgBox('Also uninstall Ollama and delete every model it downloaded?' + #13#10 + #13#10 +
       'Other apps that use Ollama will stop working.',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;

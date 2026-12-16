@@ -188,6 +188,23 @@ def paint_titlebar(bg: str, text: str, border: str) -> None:
 RELEASES = "No0bmazt3r/Daedalus"   # the public repo the release workflow publishes to
 
 
+def window_size(screen: tuple[int, int] | None) -> tuple[int, int]:
+    """1400 × 900, or 85 % of a smaller screen, so the centred window never runs off it."""
+    if not screen:
+        return 1400, 900
+    return min(1400, int(screen[0] * 0.85)), min(900, int(screen[1] * 0.85))
+
+
+def primary_screen() -> tuple[int, int] | None:
+    try:
+        import webview  # noqa: PLC0415
+
+        s = webview.screens[0]
+        return s.width, s.height
+    except Exception:  # noqa: BLE001 — no screen info: the default size
+        return None
+
+
 def version_tuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.lstrip("v").split(".") if x.isdigit())
 
@@ -366,7 +383,9 @@ def main() -> None:
     hide_consoles()
     colors = saved_colors(root)
     bridge = Bridge(root)
-    window = webview.create_window(APP, html=splash(colors), width=1400, height=900, min_size=(900, 600),
+    width, height = window_size(primary_screen())
+    window = webview.create_window(APP, html=splash(colors), width=width, height=height,
+                                   min_size=(min(900, width), min(600, height)),
                                    background_color=colors["bg"], js_api=bridge)
     bridge._window = window  # noqa: SLF001
     window.events.shown += lambda: paint_titlebar(colors["bg"], colors["text"], colors["border"])
