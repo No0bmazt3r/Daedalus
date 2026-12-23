@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/No0bmazt3r/Daedalus/compare/v1.1.0...v1.2.0) (2026-12-23)
+
+
+### Features
+
+* enhance data store functionality with new actions and UI improvements ([61ab74a](https://github.com/No0bmazt3r/Daedalus/commit/61ab74aca1f9fd2f143715de70cf75c03a347610))
+
 ## [1.1.0](https://github.com/No0bmazt3r/Daedalus/compare/v1.0.0...v1.1.0) (2026-12-16)
 
 
