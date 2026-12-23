@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { TabError } from '../errors/TabError'
 import { toFailure, type LoadFailure } from '../errors/ErrorPage'
-import { ChevronLeft, ChevronRight, RefreshCw, X, ArrowDownUp, Table2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronUp, ChevronDown, RefreshCw, X, ArrowDownUp, Table2, Copy, Check } from 'lucide-react'
 import { Skeleton } from '../ui/skeleton'
 import { readLogTable, type LogPage } from '../../lib/systemClient'
+import { findRow } from '../../lib/findRow'
 
 /**
  * Raw row viewer for the stores Daedalus owns.
@@ -35,7 +36,46 @@ function isTimestamp(column: string, value: unknown): boolean {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && /_at$|^timestamp$/.test(column)
 }
 
-export function StoreBrowser({ store, table }: { store: string; table: string }) {
+/** A JSON object or array stored as text, pretty-printed; anything else as is. */
+function prettyValue(value: unknown): { text: string; code: boolean } {
+  if (typeof value === 'string') {
+    const t = value.trim()
+    if (t.startsWith('{') || t.startsWith('[')) {
+      try { return { text: JSON.stringify(JSON.parse(t), null, 2), code: true } } catch { /* plain text */ }
+    }
+    return { text: value, code: false }
+  }
+  if (typeof value === 'object' && value !== null) return { text: JSON.stringify(value, null, 2), code: true }
+  return { text: String(value), code: false }
+}
+
+/** Copy one value; the tick says it worked, since nothing else on screen changes. */
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      type="button"
+      aria-label="Copy value"
+      title="Copy"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setDone(true)
+          setTimeout(() => setDone(false), 1200)
+        })
+      }}
+      className="shrink-0 p-1 rounded theme-text-muted hover:theme-text opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+    >
+      {done ? <Check size={12} className="theme-accent" /> : <Copy size={12} />}
+    </button>
+  )
+}
+
+export function StoreBrowser({ store, table, minimized = false }: {
+  store: string
+  table: string
+  /** The window is set aside; row detail takes focus again when it returns. */
+  minimized?: boolean
+}) {
   const [page, setPage] = useState<LogPage | null>(null)
   const [offset, setOffset] = useState(0)
   const [newestFirst, setNewestFirst] = useState(true)
@@ -89,13 +129,31 @@ export function StoreBrowser({ store, table }: { store: string; table: string })
     return () => clearInterval(timer)
   }, [offset, load])
 
+  // Row detail holds focus and handles its own keys, so they reach neither the
+  // window behind it (Escape would close that too) nor get taken from the chat
+  // box while this window sits beside it.
+  const detailRef = useRef<HTMLDivElement>(null)
+  const detailOpen = expanded !== null
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && expanded) setExpanded(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [expanded])
+    if (detailOpen && !minimized) detailRef.current?.focus()
+  }, [detailOpen, minimized])
+
+  const onDetailKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') setExpanded(null)
+    else if (e.key === 'ArrowUp') stepRow(-1)
+    else if (e.key === 'ArrowDown') stepRow(1)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  // Looked up rather than stored: the page refreshes every 2s, and a new row
+  // on top would shift a stored index onto a different row.
+  const rowIndex = expanded && page ? findRow(page.rows, page.columns, expanded) : -1
+  function stepRow(delta: number) {
+    const next = page?.rows[rowIndex + delta]
+    if (rowIndex >= 0 && next) setExpanded(next)
+  }
 
   const shown = page?.rows.length ?? 0
   const total = page?.total ?? 0
@@ -249,29 +307,102 @@ export function StoreBrowser({ store, table }: { store: string; table: string })
           onClick={() => setExpanded(null)}
         >
           <div
+            ref={detailRef}
+            role="dialog"
+            aria-label="Row detail"
+            tabIndex={-1}
+            onKeyDown={onDetailKey}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[70vh] overflow-y-auto theme-card theme-border border rounded-xl p-5 shadow-2xl"
+            className="outline-none w-full max-w-2xl max-h-[80vh] overflow-y-auto theme-card theme-border border rounded-xl shadow-2xl"
           >
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-medium">Row detail</span>
+            {/* Header: which row this is, with a way to the next one, so
+                reading a table row by row is not open-close-open. */}
+            <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3 border-b theme-border theme-card">
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium">Row detail</div>
+                <div className="text-[11px] theme-text-muted font-mono truncate">
+                  {table}
+                  {rowIndex >= 0 && ` · row ${offset + rowIndex + 1} of ${page?.total ?? '?'}`}
+                </div>
+              </div>
+              <button
+                onClick={() => stepRow(-1)}
+                aria-disabled={rowIndex <= 0}
+                aria-label="Previous row"
+                title="Previous row (↑)"
+                className="p-1 rounded-md theme-text-muted hover:theme-text hover:bg-[color-mix(in_srgb,var(--text-main)_9%,transparent)] aria-disabled:opacity-30"
+              >
+                <ChevronUp size={14} />
+              </button>
+              <button
+                onClick={() => stepRow(1)}
+                aria-disabled={rowIndex < 0 || rowIndex >= shown - 1}
+                aria-label="Next row"
+                title="Next row (↓)"
+                className="p-1 rounded-md theme-text-muted hover:theme-text hover:bg-[color-mix(in_srgb,var(--text-main)_9%,transparent)] aria-disabled:opacity-30"
+              >
+                <ChevronDown size={14} />
+              </button>
               <button
                 onClick={() => setExpanded(null)}
                 aria-label="Close row detail"
+                title="Close (Esc)"
                 className="p-1 rounded-md theme-text-muted hover:theme-text hover:bg-[color-mix(in_srgb,var(--text-main)_9%,transparent)]"
               >
                 <X size={14} />
               </button>
             </div>
-            <dl className="space-y-2">
-              {Object.entries(expanded).map(([key, value]) => (
-                <div key={key} className="grid grid-cols-[10rem_1fr] gap-3 text-xs">
-                  <dt className="theme-text-muted font-mono truncate">{key}</dt>
-                  <dd className="font-mono whitespace-pre-wrap break-words">
-                    {value === null ? <span className="opacity-30">∅</span> : cellText(value)}
-                  </dd>
+
+            {(() => {
+              const entries = Object.entries(expanded)
+              const filled = entries.filter(([, v]) => v !== null && v !== undefined && v !== '')
+              const empty = entries.filter(([, v]) => v === null || v === undefined || v === '')
+              return (
+                <div className="px-5 py-3">
+                  <dl className="divide-y theme-border">
+                    {filled.map(([key, value]) => {
+                      const { text, code } = prettyValue(value)
+                      const shownText = isTimestamp(key, value) ? text.replace('T', ' ').slice(0, 19) : text
+                      // Long text and JSON get the full width under their
+                      // label; short values sit beside it, like a form.
+                      const block = code || text.length > 60 || text.includes('\n')
+                      return (
+                        <div
+                          key={key}
+                          className={`group py-2 text-xs ${block ? 'flex flex-col gap-1' : 'grid grid-cols-[10rem_1fr_auto] gap-3 items-baseline'}`}
+                        >
+                          <dt className="flex items-center justify-between gap-2 theme-text-muted font-mono truncate" title={key}>
+                            <span className="truncate">{key}</span>
+                            {block && <CopyButton text={text} />}
+                          </dt>
+                          <dd
+                            title={shownText !== text ? text : undefined}
+                            className={
+                              code
+                                ? 'font-mono whitespace-pre overflow-x-auto rounded-md p-2.5 bg-[color-mix(in_srgb,var(--text-main)_5%,transparent)]'
+                                : block
+                                  ? 'whitespace-pre-wrap break-words leading-relaxed text-[13px]'
+                                  : 'font-mono break-all'
+                            }
+                          >
+                            {shownText}
+                          </dd>
+                          {!block && <CopyButton text={text} />}
+                        </div>
+                      )
+                    })}
+                  </dl>
+                  {/* Empty fields are noise when reading a row, but knowing
+                      which ones are empty is still worth one line. */}
+                  {empty.length > 0 && (
+                    <p className="mt-3 pt-3 border-t theme-border text-[11px] theme-text-muted">
+                      <span className="opacity-70">Empty: </span>
+                      <span className="font-mono">{empty.map(([k]) => k).join(', ')}</span>
+                    </p>
+                  )}
                 </div>
-              ))}
-            </dl>
+              )
+            })()}
           </div>
         </div>
       )}

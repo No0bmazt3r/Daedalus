@@ -3,7 +3,7 @@ import { LabyrinthIcon } from "./LabyrinthIcon";
 import { Button } from './ui/button'
 import { ScrollArea } from './ui/scroll-area'
 import { Collapse } from './ui/collapse'
-import { Plus, PanelLeftClose, Search, Circle, Settings, Network, Hammer, Map as MapIcon, Palette, MoreHorizontal, Pencil, Trash2, Sparkles, Ghost, Database, HardDrive, ChevronRight, Table2, Activity, Monitor } from 'lucide-react'
+import { Plus, PanelLeftClose, Search, Circle, Settings, Network, Hammer, Map as MapIcon, Palette, MoreHorizontal, Pencil, Trash2, Sparkles, Ghost, Database, HardDrive, ChevronRight, Table2, Activity, Monitor, SquareArrowOutUpRight } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { Skeleton } from './ui/skeleton'
 import {
@@ -29,8 +29,10 @@ interface SidebarProps {
   onOpenThread: () => void;
   /** Opens the raw-row window on one table. */
   onOpenStore: (store: string, table: string) => void;
+  /** Opens that window on the whole tree, for when the sidebar is too cramped. */
+  onPopOutStores: () => void;
   /** The table currently open in that window, so the row can be highlighted. */
-  activeStore?: { store: string; table: string } | null;
+  activeStore?: { store: string | null; table: string | null } | null;
 }
 
 /** One chat row: click to open, hover for rename/delete, double-click to rename. */
@@ -171,12 +173,15 @@ function SessionRow({
  * you ask constantly while building, so it belongs one click away, in the same
  * list you already navigate with.
  */
-function DataStores({
+export function DataStores({
   onOpenStore,
   activeStore,
+  onPopOut,
 }: {
   onOpenStore: (store: string, table: string) => void
-  activeStore?: { store: string; table: string } | null
+  activeStore?: { store: string | null; table: string | null } | null
+  /** Sidebar only: the window's own copy has nowhere further to go. */
+  onPopOut?: () => void
 }) {
   const [stores, setStores] = useState<LogStore[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -221,6 +226,17 @@ function DataStores({
     <div className="flex flex-col min-h-0 flex-1">
       <div className="flex items-center justify-between px-2 mb-1 shrink-0">
         <span className="text-[11px] font-medium theme-text-muted">Data stores</span>
+        {onPopOut && (
+          <button
+            type="button"
+            onClick={onPopOut}
+            aria-label="Open data stores in a window"
+            title="Open in a window"
+            className="p-1 -mr-1 rounded theme-text-muted hover:theme-text hover:bg-[color-mix(in_srgb,var(--text-main)_9%,transparent)] transition-colors"
+          >
+            <SquareArrowOutUpRight size={12} />
+          </button>
+        )}
       </div>
 
       {error && (
@@ -307,7 +323,7 @@ function DataStores({
   )
 }
 
-export function Sidebar({ onClose, onOpenTheme, onOpenSettings, onOpenForge, onOpenBlueprints, onOpenThread, onOpenStore, activeStore }: SidebarProps) {
+export function Sidebar({ onClose, onOpenTheme, onOpenSettings, onOpenForge, onOpenBlueprints, onOpenThread, onOpenStore, onPopOutStores, activeStore }: SidebarProps) {
   const { sessions, activeSessionId, status, sending, newChat, selectSession, rename, retitle, remove } = useSessions()
   const [confirm, confirmDialog] = useConfirm()
   const { isIncognito } = useSettings()
@@ -533,7 +549,7 @@ export function Sidebar({ onClose, onOpenTheme, onOpenSettings, onOpenForge, onO
               : 'flex-1 pb-1'
           }`}
         >
-          <DataStores onOpenStore={onOpenStore} activeStore={activeStore} />
+          <DataStores onOpenStore={onOpenStore} activeStore={activeStore} onPopOut={onPopOutStores} />
         </div>
         )}
       </div>

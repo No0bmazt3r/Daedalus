@@ -89,6 +89,7 @@ export interface PaletteActions {
   openForge: () => void
   openBlueprints: (tab?: BlueprintsTab) => void
   openThread: () => void
+  openStores: () => void
   newChat: () => void
   toggleIncognito: () => void
   toggleSidebar: () => void
@@ -314,6 +315,11 @@ export function CommandPalette({
       meta: isIncognito ? 'on' : undefined,
       keywords: 'ghost private off the record history pause',
       run: actions.toggleIncognito,
+    })
+    push({
+      id: 'do:stores', group: 'Actions', icon: Database, label: 'Browse data stores',
+      keywords: 'tables databases rows window pop out',
+      run: actions.openStores,
     })
     push({
       id: 'do:sidebar', group: 'Actions', icon: PanelLeft, label: 'Toggle sidebar',

@@ -117,7 +117,7 @@ function AppShell() {
   // Every floating window is owned here rather than by the Sidebar. Rendered
   // inside it they would sit under `.attention-zone`, and inherit the sidebar's
   // idle opacity the moment the pointer moved onto the window itself.
-  const [storeTarget, setStoreTarget] = useState<{ store: string; table: string } | null>(null)
+  const [storeTarget, setStoreTarget] = useState<{ store: string | null; table: string | null } | null>(null)
   // The shortcut deletes a conversation, so it asks first — through the app's
   // own dialog rather than `window.confirm`, which ignores the theme and cannot
   // say which conversation it means.
@@ -236,6 +236,7 @@ function AppShell() {
       openForge: () => openForge(),
       openBlueprints: (tab) => openBlueprints(tab ?? null),
       openThread: () => openThread(),
+      openStores: () => openWindow('stores', () => setStoreTarget((t) => t ?? { store: null, table: null })),
       newChat,
       toggleIncognito: () => setIsIncognito(!isIncognito),
       toggleSidebar: () => setSidebarOpen((v) => !v),
@@ -292,6 +293,9 @@ function AppShell() {
                 onOpenThread={() => openThread()}
                 onOpenStore={(store, table) =>
                   openWindow('stores', () => setStoreTarget({ store, table }))
+                }
+                onPopOutStores={() =>
+                  openWindow('stores', () => setStoreTarget((t) => t ?? { store: null, table: null }))
                 }
                 activeStore={storeTarget}
               />
@@ -363,6 +367,7 @@ function AppShell() {
               store={storeTarget?.store ?? null}
               table={storeTarget?.table ?? null}
               onClose={() => setStoreTarget(null)}
+              onOpenStore={(store, table) => setStoreTarget({ store, table })}
             />
           </MountOnce>
         </div>
